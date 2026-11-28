@@ -1,0 +1,4 @@
+# Tooling for the guards and their tests. Exact pins: an upgrade is a deliberate, reviewed change.
+pytest==9.2.0
+ruff==0.17.6
+pypdf==7.2.0

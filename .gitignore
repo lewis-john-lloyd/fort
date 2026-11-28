@@ -1,0 +1,51 @@
+# Tooling
+__pycache__/
+.venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+
+# App build output and dependencies
+node_modules/
+dist/
+build/
+*.tsbuildinfo
+
+# A real house never enters this repo. Projects, photos, plans, scans and exports live in the owner's
+# Drive or a local project folder outside the clone. The guards refuse these too; this keeps them out of
+# `git add .`. Made-up fixtures and the app's own images are the exceptions.
+projects/
+project.json
+*.jpg
+*.jpeg
+*.png
+*.heic
+*.heif
+*.webp
+*.tif
+*.tiff
+*.dng
+*.mp4
+*.mov
+*.pdf
+*.ply
+*.las
+*.laz
+*.e57
+*.glb
+*.gltf
+*.obj
+*.usdz
+*.splat
+*.spz
+*.dwg
+*.dxf
+*.skp
+*.csv
+*.xlsx
+*.ipynb
+!tests/fixtures/**
+!assets/**
+
+# Local agent worktrees
+.claude/

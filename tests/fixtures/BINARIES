@@ -1,0 +1,3 @@
+# Made-up binary fixtures and the app's own images, by path and the sha256 of the approved contents.
+# Only paths under tests/fixtures/ or assets/ count. A new version of a file needs a new line.
+# Images must carry no EXIF or XMP. Never list a photo, scan or plan of a real house.
