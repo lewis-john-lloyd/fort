@@ -289,3 +289,22 @@ change. Hashes keep a swapped or corrupted file from running.
 **Cost.** An adapter per family, and role interfaces that must be general enough for models not yet
 chosen; a model whose output doesn't fit a role's interface needs that interface widened. Model files are
 not in the repo, so a fetch step (to come) brings them in and serves them from the app's origin.
+
+## 21. Walls are read as pairs of face lines, by geometry rather than a trained model
+
+**Decided.** Walls, junctions and openings are extracted in C++ from the drawing's lines: Hessian ridges,
+LSD-style segments, face pairs at the drawing's own wall thicknesses (estimated from the pairs, so no scale
+is needed), one wall per face line, collinear joins, openings bridged only on evidence of a door or window
+symbol, and junctions by snapping wall ends to crossing centerlines. The method and its eval are in
+[wall-extraction.md](wall-extraction.md).
+
+**Why.** On made-up plans photographed badly it finds 99.8% of wall length at 99.5% precision on held-out
+plans, with thickness within 1.5 px everywhere, and runs in about 2 s per photo with no model to fetch.
+Drafted plans follow conventions (walls as two face lines, doors as arcs, windows as lines inside the wall)
+that geometry reads exactly, and exact geometry is what the plan solve needs. A learned detector would need
+labeled plans we don't have and would still need this geometry to produce coordinates.
+
+**Cost.** Drafting styles outside the conventions it knows need new rules: composite walls drawn with three
+lines are missed today, and opening kinds near the edge of a rule (an off-center glass line) can be wrong
+until the opening labels are fused in. Rules tuned on one owner's drawings can overfit them; the held-out
+synthetic plans and, later, labeled real plans guard against that.

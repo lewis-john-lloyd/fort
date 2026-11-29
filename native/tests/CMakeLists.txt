@@ -5,3 +5,6 @@ function(fort_test name)
 endfunction()
 
 fort_test(robust_test)
+fort_test(filter_test)
+fort_test(segments_test)
+fort_test(walls_test)

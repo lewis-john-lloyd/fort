@@ -31,13 +31,23 @@ if(FORT_SANITIZE AND NOT MSVC AND NOT EMSCRIPTEN)
 endif()
 
 add_library(fort_core
+  src/filter.cpp
+  src/image.cpp
+  src/ridges.cpp
   src/robust.cpp
+  src/segments.cpp
+  src/walls.cpp
 )
 target_include_directories(fort_core PUBLIC include)
 target_link_libraries(fort_core PRIVATE fort_warnings)
 
 # Third-party code (Eigen next) comes in through FetchContent with a URL pinned by SHA-256, never a branch
 # or a tag, the same rule CI's actions and the npm lockfile follow.
+
+if(NOT EMSCRIPTEN)
+  add_executable(fort_walls tools/fort_walls.cpp)
+  target_link_libraries(fort_walls PRIVATE fort_core fort_warnings)
+endif()
 
 include(CTest)
 if(BUILD_TESTING AND NOT EMSCRIPTEN)

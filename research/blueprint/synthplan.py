@@ -1,16 +1,29 @@
-"""Synthetic blueprint photos with exact, location-aware ground truth.
+"""Synthetic blueprint photos with exact ground truth for text, walls, openings and dimensions.
 
-Each plan is made up: an exterior outline (sometimes a garage, sometimes a 45 degree corner), interior walls,
-rooms, windows, doors, garage doors, wall-height notes, and dimension chains whose parts sum exactly, drawn
-in a plotter style (Hershey stroke fonts, arrowheads, extension lines, text centered in its gap). Then the sheet
-is photographed badly: perspective, curl, shadow, uneven light, blur, noise, JPEG.
+Each plan is made up. A plan is laid out first, as geometry: an exterior outline (sometimes with a garage,
+sometimes with a 45 degree corner), interior walls from a recursive split of the house into rooms, and
+openings (windows, swing doors, bifolds, sliders, cased openings, garage doors). Then it is drawn the way
+the owner's drawings are: walls as two thin face lines at their real thickness with clean L and T
+junctions and end caps at jambs, windows as lines inside the wall, doors as gaps with a leaf and swing arc,
+plus room names, sizes, notes, clutter, and dimension chains whose parts sum exactly in a plotter style
+(Hershey fonts, arrowheads, extension lines). Finally the sheet is photographed badly: perspective, curl,
+shadow, uneven light, blur, noise, JPEG.
 
-Lengths are kept in sixteenths of an inch so chains sum exactly."""
+Plan lengths are sixteenths of an inch, x right and y down, from the outline's top-left corner. Text ground
+truth goes to gt.json (as before); geometry goes to walls.json, in photo pixels and in inches.
+
+    python synthplan.py OUT_DIR [seed ...]
+
+Version 1 of this generator (single-line walls) produced the held-out OCR results in decision 18; it is in
+the history at commit b98fbcb.
+"""
 
 import json
 import math
+import os
 import random
 import sys
+from dataclasses import dataclass
 
 import cv2
 import numpy as np
@@ -38,6 +51,7 @@ FRACTIONS = {
 
 def fmt(v):
     """Sixteenths of an inch as a drafter writes them."""
+    v = int(round(v))
     f, r = divmod(v, FT)
     i, fr = divmod(r, S)
     if i == 0 and fr == 0:
@@ -48,6 +62,11 @@ def fmt(v):
     return s + '"'
 
 
+def fmt_in(v):
+    """Sixteenths as inches only, as openings are labeled: 36"."""
+    return f'{int(round(v / S))}"'
+
+
 def rand_len(rng, lo_ft, hi_ft, precision):
     """A length in sixteenths between lo and hi feet, rounded to a drafting precision."""
     step = {"foot": FT, "inch": S, "half": S // 2, "quarter": S // 4, "sixteenth": 1}[precision]
@@ -55,7 +74,275 @@ def rand_len(rng, lo_ft, hi_ft, precision):
     return max(step, (v // step) * step)
 
 
+# --- plan geometry ---------------------------------------------------------------------------------------
+
+
+@dataclass
+class Wall:
+    a: np.ndarray  # centerline ends, plan sixteenths
+    b: np.ndarray
+    t: float  # thickness, sixteenths
+    kind: str  # "exterior" or "interior"
+
+    @property
+    def length(self):
+        return float(np.linalg.norm(self.b - self.a))
+
+    @property
+    def u(self):
+        return (self.b - self.a) / self.length
+
+    @property
+    def n(self):
+        u = self.u
+        return np.array([-u[1], u[0]])
+
+    def at(self, s, across=0.0):
+        """The point s along the centerline from a, and across along the normal."""
+        return self.a + self.u * s + self.n * across
+
+
+@dataclass
+class Opening:
+    wall: int
+    kind: str  # window, swing, bifold, slider, cased, garage
+    center: float  # along the wall from its a end, sixteenths
+    width: float
+    hinge: int = 0  # swing: 0 hinges at the a-side jamb, 1 at the b-side
+    side: int = 1  # which face the door swings toward, along the wall's normal
+
+
+def inset(poly, d):
+    """Offset a convex polygon (clockwise in y-down coordinates) inward by d."""
+    pts = [np.asarray(p, float) for p in poly]
+    lines = []
+    for i in range(len(pts)):
+        p, q = pts[i], pts[(i + 1) % len(pts)]
+        e = (q - p) / np.linalg.norm(q - p)
+        n = np.array([-e[1], e[0]])
+        lines.append((p + n * d, e))
+    out = []
+    for i in range(len(lines)):
+        (p1, e1), (p2, e2) = lines[i - 1], lines[i]
+        # p1 + s e1 = p2 + r e2
+        m = np.array([e1, -e2]).T
+        s, _ = np.linalg.solve(m, p2 - p1)
+        out.append(p1 + s * e1)
+    return out
+
+
+def clip_segment(a, b, poly):
+    """Clip segment a-b to a convex polygon (clockwise in y-down coordinates); None if outside."""
+    t0, t1 = 0.0, 1.0
+    d = b - a
+    for i in range(len(poly)):
+        p, q = poly[i], poly[(i + 1) % len(poly)]
+        e = q - p
+        n = np.array([-e[1], e[0]])  # inward
+        num = np.dot(n, a - p)
+        den = np.dot(n, d)
+        if abs(den) < 1e-12:
+            if num < 0:
+                return None
+            continue
+        t = -num / den
+        if den > 0:
+            t0 = max(t0, t)
+        else:
+            t1 = min(t1, t)
+    if t1 - t0 <= 1e-9:
+        return None
+    return a + d * t0, a + d * t1
+
+
+def on_wall(p, w, tol=1.0):
+    """Distance along w if p lies on w's centerline (within tol), else None."""
+    s = float(np.dot(p - w.a, w.u))
+    off = abs(float(np.dot(p - w.a, w.n)))
+    if off <= tol and -tol <= s <= w.length + tol:
+        return s
+    return None
+
+
+class Plan:
+    def __init__(self, rng):
+        self.rng = rng
+        self.prec = rng.choice(["inch", "half", "quarter", "sixteenth"])
+        self.W = rand_len(rng, 28, 46, self.prec)
+        self.D = rand_len(rng, 22, 32, "inch")
+        self.garage = rng.random() < 0.5
+        self.GW = rand_len(rng, 20, 26, "inch") if self.garage else 0
+        self.chamfer = rng.random() < 0.5
+        self.C = rand_len(rng, 6, 10, "inch") if self.chamfer else 0
+        self.te = rng.choice([5.5, 6.0, 6.5]) * S
+        self.ti = rng.choice([4.5, 4.75, 5.0]) * S
+        self.xs1 = self.GW + self.W
+        W1, D, C = self.xs1, self.D, self.C
+        self.outer = [
+            np.array(p, float)
+            for p in ([(0, 0), (W1 - C, 0), (W1, C), (W1, D), (0, D)] if C else [(0, 0), (W1, 0), (W1, D), (0, D)])
+        ]
+        self.center = inset(self.outer, self.te / 2)
+        self.inner = inset(self.outer, self.te)
+        self.walls = []
+        for i in range(len(self.center)):
+            self.walls.append(Wall(self.center[i], self.center[(i + 1) % len(self.center)], self.te, "exterior"))
+        self.n_ext = len(self.walls)
+        self.rooms = []
+        if self.garage:
+            self.walls.append(
+                Wall(np.array([self.GW, self.te / 2]), np.array([self.GW, D - self.te / 2]), self.te, "interior")
+            )
+            self.rooms.append(("GARAGE", (self.te / 2, self.te / 2, self.GW, D - self.te / 2)))
+        x0 = self.GW if self.garage else self.te / 2
+        self.split((x0, self.te / 2, W1 - self.te / 2, D - self.te / 2), 0)
+        self.clip_walls()
+        self.openings = []
+        self.place_openings()
+
+    def snap(self, v):
+        return round(v / S) * S
+
+    def split(self, rect, depth):
+        rng = self.rng
+        x0, y0, x1, y1 = rect
+        w, h = x1 - x0, y1 - y0
+        min_room = 7 * FT
+        can_v, can_h = w >= 2 * min_room, h >= 2 * min_room
+        closet_v, closet_h = w >= min_room + 4 * FT, h >= min_room + 4 * FT
+        stop = not (can_v or can_h or closet_v or closet_h) or (depth >= 1 and rng.random() < 0.3) or depth >= 4
+        if stop:
+            self.rooms.append((None, rect))
+            return
+        vertical = (can_v or closet_v) and (not (can_h or closet_h) or rng.random() < (0.7 if w >= h else 0.3))
+        lo, hi, can, closet = (x0, x1, can_v, closet_v) if vertical else (y0, y1, can_h, closet_h)
+        if closet and (not can or rng.random() < 0.25):
+            depth_c = rng.uniform(3, 5) * FT
+            c = self.snap(lo + depth_c if rng.random() < 0.5 else hi - depth_c)
+        else:
+            c = self.snap(rng.uniform(lo + min_room, hi - min_room))
+        if vertical:
+            self.walls.append(Wall(np.array([c, y0]), np.array([c, y1]), self.ti, "interior"))
+            self.split((x0, y0, c, y1), depth + 1)
+            self.split((c, y0, x1, y1), depth + 1)
+        else:
+            self.walls.append(Wall(np.array([x0, c]), np.array([x1, c]), self.ti, "interior"))
+            self.split((x0, y0, x1, c), depth + 1)
+            self.split((x0, c, x1, y1), depth + 1)
+
+    def clip_walls(self):
+        kept = self.walls[: self.n_ext]
+        for w in self.walls[self.n_ext :]:
+            seg = clip_segment(w.a, w.b, self.center)
+            if seg is None or np.linalg.norm(seg[1] - seg[0]) < 2 * FT:
+                continue
+            kept.append(Wall(seg[0], seg[1], w.t, w.kind))
+        self.walls = kept
+
+    def attachments(self, i):
+        """Where other walls' ends meet wall i: (distance along i, the other wall's thickness)."""
+        w = self.walls[i]
+        out = []
+        for j, o in enumerate(self.walls):
+            if j == i:
+                continue
+            for p in (o.a, o.b):
+                s = on_wall(p, w)
+                if s is not None and 0.5 < s < w.length - 0.5:
+                    out.append((s, o.t))
+        return out
+
+    def end_info(self, i):
+        """For each end of wall i: the wall it meets (index) or None for a free end."""
+        w = self.walls[i]
+        res = []
+        for p in (w.a, w.b):
+            hit = None
+            for j, o in enumerate(self.walls):
+                if j != i and on_wall(p, o) is not None:
+                    hit = j
+                    break
+            res.append(hit)
+        return res
+
+    def free_intervals(self, i, clearance=4 * S):
+        w = self.walls[i]
+        blocked = [(s - t / 2 - clearance, s + t / 2 + clearance) for s, t in self.attachments(i)]
+        ends = self.end_info(i)
+        for k, j in enumerate(ends):
+            t = self.walls[j].t if j is not None else 0
+            s = 0.0 if k == 0 else w.length
+            m = t / 2 + clearance + (self.te / 2 if w.kind == "exterior" else 0)
+            blocked.append((s - m, s + m))
+        for o in self.openings:
+            if o.wall == i:
+                blocked.append((o.center - o.width / 2 - clearance, o.center + o.width / 2 + clearance))
+        blocked.sort()
+        free, cur = [], 0.0
+        for lo, hi in blocked:
+            if lo > cur:
+                free.append((cur, lo))
+            cur = max(cur, hi)
+        if cur < w.length:
+            free.append((cur, w.length))
+        return free
+
+    def add_opening(self, i, kind, width, **kw):
+        fits = [(lo, hi) for lo, hi in self.free_intervals(i) if hi - lo >= width]
+        if not fits:
+            return False
+        lo, hi = self.rng.choice(fits)
+        c = self.rng.uniform(lo + width / 2, hi - width / 2)
+        c = round(c / (S // 2)) * (S // 2)
+        self.openings.append(Opening(i, kind, c, width, **kw))
+        return True
+
+    def place_openings(self):
+        rng = self.rng
+        for i in range(self.n_ext):
+            w = self.walls[i]
+            mid = (w.a + w.b) / 2
+            in_garage = self.garage and mid[0] < self.GW
+            is_front = abs(w.u[1]) < 1e-6 and mid[1] > self.D / 2
+            if in_garage and is_front:
+                avail = self.GW - self.te - self.te / 2
+                if avail > 17 * FT and rng.random() < 0.5:
+                    self.add_opening(i, "garage", 16 * FT)
+                else:
+                    for _ in range(2 if avail > 20 * FT else 1):
+                        self.add_opening(i, "garage", 9 * FT)
+                continue
+            if is_front and not in_garage:
+                self.add_opening(i, "swing", rng.choice([32, 36]) * S, hinge=rng.randint(0, 1), side=1)
+            for _ in range(rng.choice([0, 1, 1, 2, 2, 3])):
+                self.add_opening(i, "window", rng.choice([24, 30, 36, 40, 42, 48, 60, 72]) * S)
+        for i in range(self.n_ext, len(self.walls)):
+            for k in range(2 if self.walls[i].length > 14 * FT else 1):
+                if rng.random() > (0.85 if k == 0 else 0.3):
+                    continue
+                r = rng.random()
+                if r < 0.65:
+                    self.add_opening(
+                        i,
+                        "swing",
+                        rng.choice([24, 28, 30, 32, 36]) * S,
+                        hinge=rng.randint(0, 1),
+                        side=rng.choice([-1, 1]),
+                    )
+                elif r < 0.8:
+                    self.add_opening(i, "bifold", rng.choice([36, 48, 60, 72]) * S, side=rng.choice([-1, 1]))
+                elif r < 0.87:
+                    self.add_opening(i, "slider", rng.choice([60, 72]) * S)
+                else:
+                    self.add_opening(i, "cased", rng.choice([30, 36, 48]) * S)
+
+
+# --- drawing ---------------------------------------------------------------------------------------------
+
+
 class Sheet:
+    SS = 2  # supersampling for the wall mask
+
     def __init__(self, rng, px_per_ft):
         self.rng = rng
         self.k = px_per_ft / FT  # pixels per sixteenth
@@ -66,14 +353,18 @@ class Sheet:
         self.cap = rng.uniform(11, 15)  # cap height in px
         self.scale = self.cap / (cv2.getTextSize("8", self.font, 1.0, 1)[0][1])
         self.aligned = rng.random() < 0.7  # vertical text rotated (aligned) vs always horizontal (unidirectional)
+        self.lw = rng.choice([1, 1, 2])  # face line weight
+        self.ox = self.oy = 0.0
 
-    def P(self, x, y, ox, oy):
-        return (ox + x * self.k, oy + y * self.k)
+    def P(self, p):
+        p = np.asarray(p, float)
+        return np.array([self.ox + p[0] * self.k, self.oy + p[1] * self.k])
 
     def line(self, p, q, t=1):
-        cv2.line(
-            self.img, (int(round(p[0])), int(round(p[1]))), (int(round(q[0])), int(round(q[1]))), 0, t, cv2.LINE_AA
-        )
+        sh = 4
+        a = np.round(np.asarray(p, float) * (1 << sh)).astype(int)
+        b = np.round(np.asarray(q, float) * (1 << sh)).astype(int)
+        cv2.line(self.img, tuple(a), tuple(b), 0, t, cv2.LINE_AA, sh)
 
     def arrow(self, tip, d):
         d = np.asarray(d, float) / np.linalg.norm(d)
@@ -119,7 +410,6 @@ class Sheet:
         a, b = np.asarray(a, float), np.asarray(b, float)
         n = np.asarray(offset_dir, float) / np.linalg.norm(offset_dir)
         pa, pb = a + n * offset_px, b + n * offset_px
-        # extension lines from 6 px off the object to 6 px past the dimension line
         self.line(a + n * 6, pa + n * 6)
         self.line(b + n * 6, pb + n * 6)
         d = pb - pa
@@ -136,181 +426,307 @@ class Sheet:
             self.line(mid + u * gap, pb)
             self.arrow(pa, -u)
             self.arrow(pb, u)
-            self.text(s, mid, ang, "dim", s)
+            pos = mid
         else:
-            # too short for the text inside: arrows inside, text outside the far end
             self.line(pa, pb)
             self.arrow(pa, -u)
             self.arrow(pb, u)
-            self.text(s, pb + u * (gap + 10), ang, "dim", s)
+            pos = pb + u * (gap + 10)
+        self.text(s, pos, ang, "dim", s)
+        return pos
+
+    def poly_mask(self, mask, pts, value):
+        sh = 4
+        q = np.round(np.array([self.P(p) for p in pts]) * self.SS * (1 << sh)).astype(np.int32)
+        cv2.fillPoly(mask, [q], value, cv2.LINE_8, sh)
+
+
+def wall_rect(w, s0, s1, half):
+    return [w.at(s0, -half), w.at(s1, -half), w.at(s1, half), w.at(s0, half)]
+
+
+def draw_walls(sh, plan):
+    """Fill the walls into a supersampled mask, cut the door gaps, and draw the mask's outline as face lines."""
+    m = np.zeros((sh.h * sh.SS, sh.w * sh.SS), np.uint8)
+    sh.poly_mask(m, plan.outer, 1)
+    sh.poly_mask(m, plan.inner, 0)
+    inside = np.zeros_like(m)
+    sh.poly_mask(inside, plan.outer, 1)
+    extra = np.zeros_like(m)
+    for i in range(plan.n_ext, len(plan.walls)):
+        w = plan.walls[i]
+        ext = []
+        for j in plan.end_info(i):
+            if j is None:
+                ext.append(0.0)
+            elif plan.walls[j].kind == "exterior":
+                ext.append(plan.te)
+            else:
+                ext.append(plan.walls[j].t / 2)
+        sh.poly_mask(extra, wall_rect(w, -ext[0], w.length + ext[1], w.t / 2), 1)
+    m |= extra & inside
+    for o in plan.openings:
+        if o.kind == "window":
+            continue
+        w = plan.walls[o.wall]
+        sh.poly_mask(m, wall_rect(w, o.center - o.width / 2, o.center + o.width / 2, w.t / 2 + 2 / sh.k), 0)
+    contours, _ = cv2.findContours(m, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)
+    for c in contours:
+        c = cv2.approxPolyDP(c, 0.8 * sh.SS, True).reshape(-1, 2).astype(float) / sh.SS
+        q = np.round((c + 0.5 / sh.SS) * 16).astype(np.int32)
+        cv2.polylines(sh.img, [q], True, 0, sh.lw, cv2.LINE_AA, 4)
+
+
+def draw_openings(sh, plan):
+    rng = sh.rng
+    for o in plan.openings:
+        w = plan.walls[o.wall]
+        s0, s1 = o.center - o.width / 2, o.center + o.width / 2
+        h = w.t / 2
+        if o.kind == "window":
+            for s in (s0, s1):
+                sh.line(sh.P(w.at(s, -h)), sh.P(w.at(s, h)), sh.lw)
+            offs = [0.0] if rng.random() < 0.5 else [-w.t / 6, w.t / 6]
+            for a in offs:
+                sh.line(sh.P(w.at(s0, a)), sh.P(w.at(s1, a)))
+        elif o.kind == "swing":
+            hs = s0 if o.hinge == 0 else s1
+            other = s1 if o.hinge == 0 else s0
+            hinge = w.at(hs, o.side * h)
+            leaf_end = hinge + w.n * o.side * o.width
+            sh.line(sh.P(hinge), sh.P(leaf_end), sh.lw)
+            jamb = w.at(other, o.side * h)
+            c = sh.P(hinge)
+            r = o.width * sh.k
+            a0 = math.degrees(math.atan2(*(sh.P(leaf_end) - c)[::-1]))
+            a1 = math.degrees(math.atan2(*(sh.P(jamb) - c)[::-1]))
+            if a1 - a0 > 180:
+                a1 -= 360
+            if a0 - a1 > 180:
+                a1 += 360
+            cv2.ellipse(
+                sh.img,
+                (int(round(c[0] * 16)), int(round(c[1] * 16))),
+                (int(round(r * 16)), int(round(r * 16))),
+                0,
+                min(a0, a1),
+                max(a0, a1),
+                0,
+                1,
+                cv2.LINE_AA,
+                4,
+            )
+        elif o.kind == "bifold":
+            q = o.width / 4
+            for k in range(2):
+                base = s0 + k * 2 * q
+                pts = [
+                    w.at(base, o.side * h),
+                    w.at(base + q, o.side * (h + o.width / 6)),
+                    w.at(base + 2 * q, o.side * h),
+                ]
+                for p, r2 in zip(pts, pts[1:]):
+                    sh.line(sh.P(p), sh.P(r2))
+        elif o.kind == "slider":
+            span = o.width * 0.55
+            sh.line(sh.P(w.at(s0, -w.t / 6)), sh.P(w.at(s0 + span, -w.t / 6)))
+            sh.line(sh.P(w.at(s1 - span, w.t / 6)), sh.P(w.at(s1, w.t / 6)))
+        elif o.kind == "garage":
+            p0, p1 = sh.P(w.at(s0)), sh.P(w.at(s1))
+            L = np.linalg.norm(p1 - p0)
+            u = (p1 - p0) / L
+            x = 8.0
+            while x + 12 < L:
+                sh.line(p0 + u * x, p0 + u * (x + 12))
+                x += 24
+
+
+def clutter(sh, plan):
+    """Fixtures, counters, stairs and words inside rooms, away from the walls."""
+    rng = sh.rng
+    for _, (x0, y0, x1, y1) in plan.rooms:
+        pad = 1.5 * FT
+        if x1 - x0 < 2 * pad + FT or y1 - y0 < 2 * pad + FT:
+            continue
+        for _ in range(rng.randint(0, 3)):
+            kind = rng.random()
+            if kind < 0.25:
+                size = (2 * FT, 2 * FT)
+            elif kind < 0.5:
+                size = (24 * S, rng.uniform(36, 90) * S)
+                if rng.random() < 0.5:
+                    size = size[::-1]
+            elif kind < 0.65:
+                tread, n_treads = rng.uniform(10, 11) * S, rng.randint(5, 9)
+                size = (36 * S, tread * n_treads)
+            else:
+                size = (3 * FT, 1 * FT)
+            if x1 - x0 - 2 * pad < size[0] or y1 - y0 - 2 * pad < size[1]:
+                continue
+            cx, cy = rng.uniform(x0 + pad, x1 - pad - size[0]), rng.uniform(y0 + pad, y1 - pad - size[1])
+            c = sh.P((cx, cy))
+            if kind < 0.25:
+                cv2.circle(sh.img, (int(c[0]), int(c[1])), rng.randint(8, 22), 0, 1, cv2.LINE_AA)
+            elif kind < 0.5:
+                w2, h2 = size[0] * sh.k, size[1] * sh.k
+                cv2.rectangle(sh.img, (int(c[0]), int(c[1])), (int(c[0] + w2), int(c[1] + h2)), 0, 1, cv2.LINE_AA)
+            elif kind < 0.65:
+                width = size[0] * sh.k
+                for k in range(n_treads):
+                    yy = c[1] + k * tread * sh.k
+                    sh.line((c[0], yy), (c[0] + width, yy))
+                sh.text(rng.choice(["UP", "DOWN", "DN"]), (c[0] + width / 2, c[1] + 2 * tread * sh.k), 0, "word")
+            else:
+                word = rng.choice(["CLOSET", "PANTRY", "DESK", "REFRIG", "DW", "FURN", "WH", "HEARTH", "SINK"])
+                sh.text(word, c, rng.choice([0, 0, 270]), "word")
+
+
+def labels(sh, plan):
+    rng = sh.rng
+    names = ["BEDROOM", "KITCHEN", "LIVING", "DINING", "OFFICE", "DEN", "BATH", "FAMILY", "LAUNDRY"]
+    rng.shuffle(names)
+    for k, (name, (x0, y0, x1, y1)) in enumerate(plan.rooms):
+        if x1 - x0 < 8 * FT or y1 - y0 < 8 * FT:
+            continue
+        name = name or names[k % len(names)]
+        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+        sh.text(name, sh.P((cx, cy - 0.7 * FT)), 0, "word")
+        rw = (x1 - x0 - plan.ti) // S * S
+        rd = (y1 - y0 - plan.ti) // S * S
+        sz = f"{fmt(rw)}x{fmt(rd)}"
+        sh.text(sz, sh.P((cx, cy + 0.7 * FT)), 0, "size", sz)
+    for o in plan.openings:
+        w = plan.walls[o.wall]
+        side = 1 if w.kind == "exterior" else (o.side or 1)
+        if o.kind == "window":
+            lbl = f"{fmt_in(o.width)} WINDOW"
+            pos = sh.P(w.at(o.center, side * (w.t / 2 + 0.9 * FT)))
+            sh.text(lbl, pos, sh.reading_angle(w.u), "opening", lbl)
+        elif o.kind == "bifold":
+            lbl = f"{fmt_in(o.width)} BI-FOLDING"
+            pos = sh.P(w.at(o.center, -o.side * (w.t / 2 + 0.8 * FT)))
+            sh.text(lbl, pos, sh.reading_angle(w.u), "opening", lbl)
+        elif o.kind == "garage":
+            lbl = f"{fmt(o.width)}x8' SOLID DOOR"
+            sh.text(lbl, sh.P(w.at(o.center, -(w.t / 2 + 1.0 * FT))), 0, "size", f"{fmt(o.width)}x8'")
+        elif o.kind == "swing" and w.kind == "interior":
+            s = fmt(o.width)
+            pos = sh.P(w.at(o.center, -o.side * (w.t / 2 + 0.6 * FT)))
+            sh.text(s, pos, sh.reading_angle(w.u), "dim", s)
+    inner = [i for i in range(plan.n_ext, len(plan.walls))]
+    if inner and rng.random() < 0.6:
+        w = plan.walls[rng.choice(inner)]
+        tip = sh.P(w.at(w.length * 0.4, w.t / 2))
+        lab = tip + np.array([90.0, 50.0])
+        sh.line((lab[0] - 40, lab[1]), tip)
+        sh.text("8' WALL", lab, 0, "note", "8' WALL")
+
+
+def dimensions(sh, plan):
+    """Exterior dimension chains to the outer faces, interior wall centers and window centers."""
+    dims = []
+    W1, D, C = plan.xs1, plan.D, plan.C
+
+    def feature_points(wall_index, axis):
+        """Interior wall centers and window centers along exterior wall wall_index, as coordinates on axis."""
+        out = []
+        for s, _t in plan.attachments(wall_index):
+            out.append(("center", plan.walls[wall_index].at(s)[axis]))
+        for o in plan.openings:
+            if o.wall == wall_index and o.kind == "window":
+                out.append(("window", plan.walls[wall_index].at(o.center)[axis]))
+        return out
+
+    def chain(rows, fixed, axis, side, start_off):
+        off = start_off
+        seen = set()
+        for row in rows:
+            row = sorted(set(round(v, 3) for v in row))
+            key = tuple(row)
+            if key in seen or len(row) < 2:
+                continue
+            seen.add(key)
+            for a, b in zip(row, row[1:]):
+                if b - a < 2 * FT:
+                    continue
+                pa = (a, fixed) if axis == 0 else (fixed, a)
+                pb = (b, fixed) if axis == 0 else (fixed, b)
+                odir = (0, side) if axis == 0 else (side, 0)
+                pos = sh.dimension(sh.P(pa), sh.P(pb), odir, off, b - a)
+                dims.append(
+                    {
+                        "value": float(b - a),
+                        "text": fmt(b - a),
+                        "a": list(map(float, pa)),
+                        "b": list(map(float, pb)),
+                        "label": [float(pos[0]), float(pos[1])],
+                    }
+                )
+            off += 60
+
+    walls = plan.walls
+    top = next(i for i in range(plan.n_ext) if abs(walls[i].u[1]) < 1e-6 and walls[i].a[1] < D / 2)
+    bottom = next(i for i in range(plan.n_ext) if abs(walls[i].u[1]) < 1e-6 and walls[i].a[1] > D / 2)
+    left = next(i for i in range(plan.n_ext) if abs(walls[i].u[0]) < 1e-6 and walls[i].a[0] < W1 / 2)
+    top_end = W1 - C
+    f = feature_points(top, 0)
+    centers = [x for k, x in f if k == "center"]
+    rows = [
+        [0, *[x for _, x in f], top_end],
+        [0, *centers, top_end],
+        [0, plan.GW, top_end] if plan.garage else [],
+        [0, top_end],
+    ]
+    chain(rows, 0, 0, -1, 70)
+    f = feature_points(left, 1)
+    chain([[0, *[y for _, y in f], D], [0, D]], 0, 1, -1, 70)
+    fb = [x for _, x in feature_points(bottom, 0)]
+    doors = [walls[bottom].at(o.center)[0] for o in plan.openings if o.wall == bottom and o.kind == "swing"]
+    x_start = plan.GW if plan.garage else 0
+    chain([[x_start, *[x for x in fb + doors if x > x_start], W1]], D, 0, 1, 80)
+    if C:
+        a, b = sh.P((W1 - C, 0)), sh.P((W1, C))
+        u = (b - a) / np.linalg.norm(b - a)
+        n = np.array([u[1], -u[0]])
+        diag = round(C * math.sqrt(2))
+        pos = sh.dimension(a, b, n, 70, diag)
+        dims.append(
+            {
+                "value": float(diag),
+                "text": fmt(diag),
+                "a": [float(W1 - C), 0.0],
+                "b": [float(W1), float(C)],
+                "label": [float(pos[0]), float(pos[1])],
+            }
+        )
+    return dims
 
 
 def make_plan(seed):
     rng = random.Random(seed)
-    prec = rng.choice(["inch", "half", "quarter", "sixteenth"])
-    W = rand_len(rng, 30, 46, prec)
-    D = rand_len(rng, 22, 30, "inch")
-    garage = rng.random() < 0.5
-    GW = rand_len(rng, 20, 26, "inch") if garage else 0
-    chamfer = rng.random() < 0.5
-    C = rand_len(rng, 6, 10, "inch") if chamfer else 0
-    total_ft = (W + GW) / FT
+    plan = Plan(rng)
+    total_ft = plan.xs1 / FT
     # fill most of the sheet, like a real plan at quarter-inch scale
-    px_per_ft = min(rng.uniform(30, 42), 3300 / total_ft, 1900 / (D / FT))
+    px_per_ft = min(rng.uniform(30, 42), 3300 / total_ft, 1900 / (plan.D / FT))
     sh = Sheet(rng, px_per_ft)
-    ox = (sh.w - (W + GW) * sh.k) / 2
-    oy = (sh.h - D * sh.k) / 2 + 60
-    P = lambda x, y: sh.P(x, y, ox, oy)  # noqa: E731
-    t = 2
-    # outline: garage then house; the house's top-right corner may be cut at 45 degrees
-    xs1 = GW + W
-    pts = [(0, 0), (xs1 - C, 0), (xs1, C), (xs1, D), (0, D)] if chamfer else [(0, 0), (xs1, 0), (xs1, D), (0, D)]
-    poly = np.array([P(*p) for p in pts], np.int32)
-    cv2.polylines(sh.img, [poly], True, 0, t, cv2.LINE_AA)
-    if garage:
-        sh.line(P(GW, 0), P(GW, D), t)
-        sh.text("GARAGE", P(GW / 2, D / 2 - 1.5 * FT), 0, "word")
-        sh.text(
-            f"{fmt((GW // FT) * FT)}x{fmt((D // FT) * FT)}",
-            P(GW / 2, D / 2),
-            0,
-            "size",
-            f"{fmt((GW // FT) * FT)}x{fmt((D // FT) * FT)}",
-        )
-        n_doors = rng.choice([1, 2])
-        for k in range(n_doors):
-            cx = GW * (k + 1) / (n_doors + 1)
-            sh.text("9'x8' SOLID DOOR", P(cx, D + 1.2 * FT), 0, "size", "9'x8'")
-    # interior walls splitting the house into bays
-    n_bays = rng.choice([2, 3, 4])
-    cuts = sorted(rng.sample(range(1, 100), n_bays - 1))
-    bay_x = [GW] + [GW + (W - C) * c // 100 // S * S for c in cuts] + [xs1 - C if chamfer else xs1]
-    for x in bay_x[1:-1]:
-        sh.line(P(x, 0), P(x, D * 0.65), 1)
-    names = ["BEDROOM", "KITCHEN", "LIVING", "DINING", "OFFICE", "DEN", "BATH", "FAMILY"]
-    rng.shuffle(names)
-    for k in range(n_bays):
-        a, b = bay_x[k], bay_x[k + 1]
-        cx = (a + b) / 2
-        if b - a > 9 * FT:
-            sh.text(names[k], P(cx, D * 0.3), 0, "word")
-            rw, rd = ((b - a) // S) * S, int(D * 0.65) // S * S
-            sz = f"{fmt(rw)}x{fmt(rd)}"
-            sh.text(sz, P(cx, D * 0.3 + 1.4 * FT), 0, "size", sz)
-    # clutter: fixtures, counters, stairs and words near where labels go
-    for k in range(n_bays):
-        a, b = bay_x[k], bay_x[k + 1]
-        for _ in range(rng.randint(1, 4)):
-            cx = rng.uniform(a + FT, b - FT)
-            cy = rng.uniform(1.5 * FT, D - 1.5 * FT)
-            c = P(cx, cy)
-            kind = rng.random()
-            if kind < 0.3:
-                cv2.circle(sh.img, (int(c[0]), int(c[1])), rng.randint(8, 22), 0, 1, cv2.LINE_AA)
-            elif kind < 0.55:
-                w2, h2 = rng.randint(20, 90), rng.randint(15, 50)
-                cv2.rectangle(sh.img, (int(c[0]), int(c[1])), (int(c[0]) + w2, int(c[1]) + h2), 0, 1, cv2.LINE_AA)
-            elif kind < 0.75:
-                for s_i in range(rng.randint(6, 12)):
-                    yy = int(c[1]) + s_i * 9
-                    cv2.line(sh.img, (int(c[0]), yy), (int(c[0]) + 80, yy), 0, 1, cv2.LINE_AA)
-                sh.text(rng.choice(["UP", "DOWN", "DN"]), (c[0] + 40, c[1] + 50), 0, "word")
-            else:
-                sh.text(
-                    rng.choice(["CLOSET", "PANTRY", "DESK", "REFRIG", "DW", "FURN", "WH", "HEARTH", "SINK"]),
-                    c,
-                    rng.choice([0, 0, 270]),
-                    "word",
-                )
-    # windows on the top wall, one per bay at most
-    win_centers = []
-    for k in range(n_bays):
-        a, b = bay_x[k], bay_x[k + 1]
-        width_in = rng.choice([30, 36, 40, 42, 48, 60, 72])
-        wl = width_in * S
-        if b - a > wl + 4 * FT and rng.random() < 0.8:
-            c = rng.randint(a + wl // 2 + FT, b - wl // 2 - FT) // (S // 2) * (S // 2)
-            win_centers.append(c)
-            p1, p2 = P(c - wl / 2, 0), P(c + wl / 2, 0)
-            cv2.rectangle(sh.img, (int(p1[0]), int(p1[1]) - 3), (int(p2[0]), int(p2[1]) + 3), 255, -1)
-            sh.line((p1[0], p1[1] - 3), (p2[0], p2[1] - 3))
-            sh.line((p1[0], p1[1] + 3), (p2[0], p2[1] + 3))
-            lbl = f'{width_in}" WINDOW'
-            sh.text(lbl, P(c, 0.9 * FT), 0, "opening", lbl)
-    # doors in the interior walls, labelled with their width beside the swing
-    for x in bay_x[1:-1]:
-        if rng.random() < 0.8:
-            dw = rng.choice([24, 28, 30, 32, 36]) * S
-            y0 = int(D * 0.65) - dw - FT
-            p1, p2 = P(x, y0), P(x, y0 + dw)
-            cv2.line(sh.img, (int(p1[0]), int(p1[1])), (int(p2[0]), int(p2[1])), 255, 3)
-            r = int(dw * sh.k)
-            cv2.ellipse(sh.img, (int(p2[0]), int(p2[1])), (r, r), 0, 180, 270, 0, 1, cv2.LINE_AA)
-            s = fmt(dw)
-            ang = 270.0 if sh.aligned else 0.0
-            sh.text(s, (p1[0] + 16, (p1[1] + p2[1]) / 2), ang, "dim", s)
-    # a wall-height note
-    if rng.random() < 0.6 and len(bay_x) > 2:
-        x = bay_x[1]
-        tip = P(x, D * 0.5)
-        lab = (tip[0] + 90, tip[1] + 50)
-        sh.line((lab[0] - 40, lab[1]), tip)
-        sh.text("8' WALL", lab, 0, "note", "8' WALL")
-    # top chains: fine (bays split at window centers), bays, house, overall
-    rows = []
-    fine = sorted(set(bay_x + win_centers))
-    rows.append(fine)
-    rows.append(bay_x)
-    if garage:
-        rows.append([0, GW, bay_x[-1]])
-        rows.append([0, bay_x[-1]])
-    else:
-        rows.append([bay_x[0], bay_x[-1]])
-    seen = set()
-    off = 70
-    for row in rows:
-        key = tuple(row)
-        if key in seen:
-            continue
-        seen.add(key)
-        for a, b in zip(row, row[1:]):
-            if b - a < 2 * FT:
-                continue
-            sh.dimension(P(a, 0), P(b, 0), (0, -1), off, b - a)
-        off += 60
-    # left side: overall depth, and split if the garage wall is shorter (here: one split near the middle)
-    split = (D // 2) // S * S
-    sh.dimension(P(0, 0), P(0, split), (-1, 0), 70, split)
-    sh.dimension(P(0, split), P(0, D), (-1, 0), 70, D - split)
-    sh.dimension(P(0, 0), P(0, D), (-1, 0), 130, D)
-    # bottom: house width again, split where an exterior door is
-    door_w = rng.choice([30, 32, 36]) * S
-    dx = rng.randint(bay_x[0] + 3 * FT, bay_x[-1] - 3 * FT - door_w) // S * S
-    pa, pb = P(dx, D), P(dx + door_w, D)
-    cv2.line(sh.img, (int(pa[0]), int(pa[1])), (int(pb[0]), int(pb[1])), 255, 4)
-    sh.text(fmt(door_w), ((pa[0] + pb[0]) / 2, pa[1] - 18), 0, "dim", fmt(door_w))
-    sh.dimension(P(bay_x[0], D), P(dx, D), (0, 1), 80, dx - bay_x[0])
-    sh.dimension(P(dx, D), P(xs1, D), (0, 1), 80, xs1 - dx)
-    # the 45 degree corner: its length along the cut, and a window in it
-    if chamfer:
-        a, b = np.array(P(xs1 - C, 0)), np.array(P(xs1, C))
-        u = (b - a) / np.linalg.norm(b - a)
-        n = np.array([u[1], -u[0]])
-        diag = int(round(C * math.sqrt(2))) // S * S
-        sh.dimension(a, b, n, 70, diag)
-        lbl = f'{rng.choice([30, 36])}" WINDOW'
-        sh.text(lbl, (a + b) / 2 - n * 22, sh.reading_angle(u), "opening", lbl)
-    return sh, {"seed": seed, "px_per_ft": px_per_ft, "aligned": sh.aligned, "precision": prec, "total_ft": total_ft}
+    sh.ox = (sh.w - plan.xs1 * sh.k) / 2
+    sh.oy = (sh.h - plan.D * sh.k) / 2 + 60
+    draw_walls(sh, plan)
+    draw_openings(sh, plan)
+    clutter(sh, plan)
+    labels(sh, plan)
+    dims = dimensions(sh, plan)
+    meta = {"seed": seed, "px_per_ft": px_per_ft, "aligned": sh.aligned, "precision": plan.prec, "total_ft": total_ft}
+    return sh, plan, dims, meta
 
 
 def photograph(sh, rng):
-    """Put the sheet in a bad photo; return the image and the ground truth mapped into it."""
+    """Put the sheet in a bad photo; return the image and a function mapping sheet points into it."""
     H, Wd = 3072, 4080
     paper = np.array([215, 225, 232], np.float32)  # warm paper, BGR
     ink = np.array([150, 95, 60], np.float32) * rng.uniform(0.8, 1.15)  # faded blue ink, BGR
     a = (255 - sh.img.astype(np.float32)) / 255.0
     sheet = paper[None, None, :] * (1 - a[..., None]) + ink[None, None, :] * a[..., None]
-    # perspective: sheet corners perturbed in the photo
     src = np.float32([[0, 0], [sh.w, 0], [sh.w, sh.h], [0, sh.h]])
     margin_x, margin_y = (Wd - sh.w) / 2, (H - sh.h) / 2
     j = lambda s: rng.uniform(-s, s)  # noqa: E731
@@ -326,12 +742,11 @@ def photograph(sh, rng):
     M = cv2.getPerspectiveTransform(src, dst)
     table = np.full((H, Wd, 3), (70, 100, 140), np.float32)
     photo = cv2.warpPerspective(sheet, M, (Wd, H), dst=table, borderMode=cv2.BORDER_TRANSPARENT)
-    # curl: a smooth vertical displacement, larger near one edge (a few pixels)
+    # curl: photo(x, y) = flat(x, y + c(x)), so a flat point (x, y') lands at y = y' - c(x)
     amp = rng.uniform(2, 9)
     yy, xx = np.mgrid[0:H, 0:Wd].astype(np.float32)
     mapy = yy + amp * np.sin(np.pi * xx / Wd) * (xx / Wd) ** 2
     photo = cv2.remap(photo, xx, mapy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
-    # light: a gradient and maybe a soft shadow
     gx = np.linspace(rng.uniform(0.85, 1.0), rng.uniform(0.85, 1.05), Wd, dtype=np.float32)
     light = np.tile(gx, (H, 1))
     if rng.random() < 0.7:
@@ -348,25 +763,91 @@ def photograph(sh, rng):
     photo = np.clip(photo, 0, 255).astype(np.uint8)
     ok, buf = cv2.imencode(".jpg", photo, [cv2.IMWRITE_JPEG_QUALITY, rng.randint(70, 92)])
     photo = cv2.imdecode(buf, cv2.IMREAD_COLOR)
-    labels = []
-    for lab in sh.labels:
-        p = cv2.perspectiveTransform(np.float32([[[lab["x"], lab["y"]]]]), M)[0, 0]
-        labels.append({**lab, "x": float(p[0]), "y": float(p[1])})
-    return photo, labels
+
+    def to_photo(p):
+        q = cv2.perspectiveTransform(np.float32([[p]]), M)[0, 0].astype(float)
+        q[1] -= amp * math.sin(math.pi * q[0] / Wd) * (q[0] / Wd) ** 2
+        return q
+
+    return photo, to_photo
+
+
+def geometry_truth(sh, plan, dims, to_photo):
+    """Walls, junctions, openings and dimensions in photo pixels, with plan lengths in inches."""
+    ph = lambda p: [round(float(v), 2) for v in to_photo(sh.P(p))]  # noqa: E731
+    inch = lambda p: [round(float(v) / S, 4) for v in p]  # noqa: E731
+    walls = []
+    for w in plan.walls:
+        mid = w.at(w.length / 2)
+        t_px = float(np.linalg.norm(to_photo(sh.P(mid + w.n * w.t / 2)) - to_photo(sh.P(mid - w.n * w.t / 2))))
+        walls.append(
+            {
+                "kind": w.kind,
+                "a": ph(w.a),
+                "b": ph(w.b),
+                "t_px": round(t_px, 2),
+                "a_in": inch(w.a),
+                "b_in": inch(w.b),
+                "t_in": w.t / S,
+            }
+        )
+    junctions = []
+    for i, w in enumerate(plan.walls):
+        for p, j in zip((w.a, w.b), plan.end_info(i)):
+            if j is not None:
+                junctions.append(ph(p))
+    uniq = []
+    for p in junctions:
+        if all(math.dist(p, q) > 2 for q in uniq):
+            uniq.append(p)
+    openings = []
+    for o in plan.openings:
+        w = plan.walls[o.wall]
+        openings.append(
+            {
+                "kind": o.kind,
+                "wall": o.wall,
+                "center": ph(w.at(o.center)),
+                "a": ph(w.at(o.center - o.width / 2)),
+                "b": ph(w.at(o.center + o.width / 2)),
+                "width_in": o.width / S,
+            }
+        )
+    dim_out = [
+        {
+            **d,
+            "a": ph(d["a"]),
+            "b": ph(d["b"]),
+            "a_in": inch(d["a"]),
+            "b_in": inch(d["b"]),
+            "value_in": d["value"] / S,
+            "label": [round(float(v), 2) for v in to_photo(np.array(d["label"]))],
+        }
+        for d in dims
+    ]
+    return {"px_per_in_sheet": sh.k * S, "walls": walls, "junctions": uniq, "openings": openings, "dims": dim_out}
+
+
+def main(out, seeds):
+    os.makedirs(out, exist_ok=True)
+    gt, geo = {}, {}
+    for seed in seeds:
+        sh, plan, dims, meta = make_plan(seed)
+        photo, to_photo = photograph(sh, random.Random(seed * 7919))
+        name = f"synth_{seed:03d}.jpg"
+        cv2.imwrite(f"{out}/{name}", photo)
+        labels_ = []
+        for lab in sh.labels:
+            p = to_photo(np.array([lab["x"], lab["y"]]))
+            labels_.append({**lab, "x": float(p[0]), "y": float(p[1])})
+        gt[name] = [lab for lab in labels_ if lab["kind"] in ("dim", "opening", "size", "note")]
+        geo[name] = {**geometry_truth(sh, plan, dims, to_photo), "meta": meta}
+        print(name, meta, len(gt[name]), "labels", len(plan.walls), "walls", len(plan.openings), "openings")
+    with open(f"{out}/gt.json", "w") as f:
+        json.dump(gt, f, indent=1)
+    with open(f"{out}/walls.json", "w") as f:
+        json.dump(geo, f, indent=1)
 
 
 if __name__ == "__main__":
-    out = sys.argv[1]
-    seeds = [int(s) for s in sys.argv[2:]] or list(range(1, 9))
-    gt = {}
-    import os
-
-    os.makedirs(out, exist_ok=True)
-    for seed in seeds:
-        sh, meta = make_plan(seed)
-        photo, labels = photograph(sh, random.Random(seed * 7919))
-        name = f"synth_{seed:03d}.jpg"
-        cv2.imwrite(f"{out}/{name}", photo)
-        gt[name] = [lab for lab in labels if lab["kind"] in ("dim", "opening", "size", "note")]
-        print(name, meta, len(gt[name]), "labels")
-    json.dump(gt, open(f"{out}/gt.json", "w"), indent=1)
+    main(sys.argv[1], [int(s) for s in sys.argv[2:]] or list(range(1, 9)))
