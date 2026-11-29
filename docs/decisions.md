@@ -351,9 +351,14 @@ box per wall, and editing a profile needs its own tool. Openings still cut the w
 
 - Correctable. Anything the pipeline produces (a photo's room, a wall, a ledge height, an opening's kind, a
   dimension's reading) the owner can fix in place in the app, and anything the pipeline can produce the
-  owner can enter by hand. A correction is an observation, not an overwrite: it goes into the solve as an
-  owner source with a tight error, so rerunning the pipeline never undoes it, and the pipeline's own value
-  is kept beside it.
+  owner can enter by hand. Owner input is a sensor, not an override: a high-confidence one with little
+  systematic error, entering the state estimate (7) as an observation with a tight error model like any
+  other. Its error model has three parts: a tight core for honest reading error, a small shared bias per
+  entry session (a tape hooked from the wrong edge shifts every reading taken with it), and a heavy tail
+  for blunders (a transposed digit, the wrong wall). Because it is a stored observation and not an edit to
+  the state, rerunning the pipeline never undoes it, and the pipeline's own estimate is kept beside it.
+  When the rest of the evidence strongly disagrees with an owner observation, the app shows both and asks,
+  rather than silently trusting either.
 - Auditable. Every value can answer "where did this come from": the sources and the regions in them (a
   photo and the pixels of the lines used, a drawing and the text it read), the step and its version, the
   model ids from the registry (20), the residual in the solve, and every change to it, by whom and when.
@@ -375,3 +380,25 @@ without the owner losing the thread.
 **Cost.** Every automatic step has to emit its evidence in a form the UI can show, every view needs an edit
 path and an evidence view, and the journal adds storage, a replay to verify it, and merge rules for when the
 pipeline and the owner disagree.
+
+## 25. The house is a state over time, and renovations are events
+
+**Decided.** Every observation is dated (15), and the estimate is of the house at a time, normally now. The
+owner records a change as an event: when it happened, and which elements or region it touched (drywall
+replaced on these walls, this room rebuilt, a ledge rerouted around a new vent). An observation informs the
+state at its own date and carries forward until an event touching its element: a photo from before a
+renovation still fixes a foundation wall's concrete top that the renovation did not move, but not the trim
+that was rebuilt. Elements an event replaced keep their earlier state as history, so the house before and
+after can both be shown. Where observations from different dates disagree on an element no event covers,
+the app flags it as a possible unrecorded change for the owner to confirm or dismiss, instead of averaging
+the two.
+
+**Why.** A real record of a house mixes evidence from many dates: drawings from when it was built, listing
+photos from a sale, phone photos and tape readings since. Most of the structure never changes and every one
+of those should count toward it; some finishes change in each renovation and old evidence about them is
+wrong now. A filter that forgets with age throws away the good evidence, and one that never forgets keeps the
+wrong. Events say which is which, and the inconsistency flag catches the changes nobody wrote down.
+
+**Cost.** Events are another thing to enter and to show on a timeline, the solver has to select each
+element's observations by date, and deciding whether a disagreement is a change or a bad observation needs
+the owner.
