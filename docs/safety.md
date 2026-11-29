@@ -58,7 +58,9 @@ rest get theirs when the code that needs them lands:
 Nothing about a house is in this repo or in the hosted app. A project lives in one of two places, with the
 same folder layout ([architecture.md](architecture.md)):
 
-- **The owner's Google Drive**, in a project folder the app created. Who can see it is decided by Drive
+- **The owner's Google Drive**, in a project folder the app created under `housing/fort/`. The app can only
+  create it after the owner picks `housing/` once in the app's Google file picker, since `drive.file` lets
+  the app see only what it made or was handed. Who can see it is decided by Drive
   sharing, not by this code. Share a project folder only with people who should see the house's layout,
   and look at its sharing now and then.
 - **A local folder** the owner picked, through Chrome's File System Access API. It is as private as the
@@ -67,6 +69,10 @@ same folder layout ([architecture.md](architecture.md)):
 The app also keeps a working copy and a cache of derived files (meshes, photorealistic layers) in Chrome's
 private storage for the app's origin (OPFS). Clearing the site's data in Chrome removes it; the project
 folder is the copy that counts.
+
+Developer files live apart from projects, in `housing/fort_dev/`: the denylist words file and `eval/`, the
+hand-labeled ground truth that measures blueprint reading on real drawings. Both describe a real house, so
+neither ever enters the repo; the eval code is generic and reads them from a local copy.
 
 To remove a photo or a fact for good, delete it from the project folder, from Drive's trash, and from any
 copies or exports made of the project.

@@ -219,3 +219,15 @@ and doors; overlapping sequences resolve that.
 **Cost.** Opening and layout detectors to run in the browser, a multi-hypothesis matcher, and a capture
 routine the owner has to follow. The photorealistic layer (splats) stays optional, registered to the solved
 cameras.
+
+## 17. Drive layout: housing/fort for projects, housing/fort_dev for developer files
+
+**Decided.** In the owner's Drive, the app keeps its projects under `housing/fort/`, and developer files
+(the denylist words file, the blueprint-reading eval's ground truth under `eval/`) live in
+`housing/fort_dev/`.
+
+**Why.** The app's `drive.file` scope only reaches folders it created or was handed through the picker, so
+developer files made outside the app are kept apart from the app's own tree. Both sit with the owner's other
+house records.
+
+**Cost.** One picker step in the app before it can create `housing/fort/`, and two places to look.

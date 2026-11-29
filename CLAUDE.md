@@ -30,7 +30,7 @@ a log or the conversation.
 1. The hooks must be on: `git config core.hooksPath .githooks` (pre-commit and commit-msg check each
    commit, pre-push checks the push). Never commit or push with `--no-verify`.
 2. The denylist must exist at `~/.config/fort/denylist.txt`. In a fresh session, build it before the first
-   commit: download `fort-denylist-words.txt` from the owner's house projects folder in Drive, then
+   commit: download `fort-denylist-words.txt` from `housing/fort_dev/` in the owner's Drive, then
    `python tools/denylist.py --words fort-denylist-words.txt > ~/.config/fort/denylist.txt`. The words file
    and the denylist stay outside the repo.
 3. When a guard reports a real value, change it to a made-up one and amend the commit. A real value is
