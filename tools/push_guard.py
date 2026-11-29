@@ -36,6 +36,7 @@ GitHub addresses are public, so a name inside one (the repo's owner) is not a fi
 
 import os
 import re
+import shutil
 import subprocess
 import sys
 import unicodedata
@@ -322,11 +323,25 @@ def main(stdin_lines, argv=()):
             [sys.executable, "-m", "ruff", "format", "--check", "tests", "tools"],
             [sys.executable, "-m", "pytest", "-q"],
             ["npm", "--prefix", "app", "run", "--silent", "check"],
+            *native_commands(),
         ):
             if subprocess.run(command).returncode:
                 print(f"push guard: {' '.join(command)} failed")
                 return 1
     return 0
+
+
+def native_commands():
+    """Build and test the native core, when this machine has CMake and Ninja (CI always does)."""
+    if not (shutil.which("cmake") and shutil.which("ninja")):
+        print("push guard: cmake or ninja not found, skipping the native tests here (CI runs them)")
+        return []
+    preset = "debug" if os.name == "nt" else "sanitize"
+    return [
+        ["cmake", "--preset", preset, "-S", "native"],
+        ["cmake", "--build", f"native/build/{preset}"],
+        ["ctest", "--test-dir", f"native/build/{preset}", "--output-on-failure"],
+    ]
 
 
 if __name__ == "__main__":

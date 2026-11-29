@@ -24,6 +24,24 @@ jobs:
       - run: python -m ruff format --check tests tools
       - run: python -m pytest -q
 
+  native:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: native
+    strategy:
+      matrix:
+        preset: [sanitize, release]
+        cxx: [g++, clang++]
+    env:
+      CXX: ${{ matrix.cxx }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5
+      - run: cmake --version && ninja --version
+      - run: cmake --preset ${{ matrix.preset }}
+      - run: cmake --build --preset ${{ matrix.preset }}
+      - run: ctest --preset ${{ matrix.preset }}
+
   app:
     runs-on: ubuntu-latest
     defaults:

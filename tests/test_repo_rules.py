@@ -69,3 +69,9 @@ def test_the_lockfile_pins_every_package_to_the_npm_registry_with_a_hash():
             continue
         assert entry.get("resolved", "").startswith("https://registry.npmjs.org/"), path
         assert entry.get("integrity", "").startswith("sha512-"), path
+
+
+def test_ci_builds_and_tests_the_native_core_with_both_compilers():
+    text = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
+    assert "ctest --preset" in text
+    assert re.search(r"cxx:\s*\[g\+\+, clang\+\+\]", text)

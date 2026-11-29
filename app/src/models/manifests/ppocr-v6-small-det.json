@@ -1,0 +1,25 @@
+{
+  "id": "ppocr-v6-small-det",
+  "role": "text-detector",
+  "family": "ppocr-db",
+  "version": "PP-OCRv6 small",
+  "sha256": "d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e",
+  "source": {
+    "kind": "pypi-wheel",
+    "package": "onnxocr",
+    "version": "4.0.0",
+    "path": "onnxocr/models/ppocrv6/small/det/det.onnx"
+  },
+  "license": { "spdx": "Apache-2.0", "url": "https://github.com/jingsongliujing/OnnxOCR" },
+  "input": {
+    "layout": "NCHW",
+    "channels": "bgr",
+    "height": "dynamic",
+    "width": "dynamic",
+    "multipleOf": 32,
+    "scale": 0.00392156862745098,
+    "mean": [0.485, 0.456, 0.406],
+    "std": [0.229, 0.224, 0.225]
+  },
+  "options": { "thresh": 0.2, "boxThresh": 0.45, "unclipRatio": 1.4, "maxCandidates": 3000 }
+}

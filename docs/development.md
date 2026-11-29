@@ -23,8 +23,23 @@ npm run build      # production build in app/dist
 Dependencies are pinned exactly, installed only from the lockfile, and allowlisted in
 `tests/test_repo_rules.py`; install scripts never run. Adding a package means adding it to that list.
 
-The solver's C++ is tested natively and compiled to WASM with Emscripten, in CI and on a developer's
-machine; it arrives with the solver.
+The native core (`native/`, C++20) builds with CMake 3.25 or later and Ninja (decision 19):
+
+```
+cd native
+cmake --preset sanitize && cmake --build --preset sanitize && ctest --preset sanitize
+cmake --preset release  && cmake --build --preset release  && ctest --preset release
+cmake --preset wasm     && cmake --build --preset wasm     # needs the Emscripten SDK, with EMSDK set
+```
+
+On macOS, `brew install cmake ninja` (Xcode's clang is the compiler). On Windows, run from a Visual Studio
+developer prompt so Ninja finds MSVC; the `sanitize` preset is for clang and gcc, so use `debug` there.
+The push guard runs these when CMake and Ninja are on the path and says so when they are not; CI always
+runs them, with gcc and clang.
+
+Third-party models are described by manifests in `app/src/models/manifests/` and loaded by role, in the
+app and in research code alike (decision 20). A new candidate is a new manifest; a new model family also
+needs an adapter.
 
 ## Checks
 
@@ -33,9 +48,10 @@ The same checks run in three places:
 - **pre-commit and commit-msg hooks**: the staged changes and the message, against the leak patterns and
   the denylist.
 - **pre-push hook**: every commit being pushed, again, then the leak guard over the whole checkout, Ruff,
-  the tests, and the app's typecheck and tests.
-- **CI** (`.github/workflows/ci.yml`): the leak guard, Ruff and the tests, and for the app the typecheck,
-  unit tests and a production build. CI has no denylist; that check only runs on the owner's machines.
+  the tests, the app's typecheck and tests, and the native build and tests.
+- **CI** (`.github/workflows/ci.yml`): the leak guard, Ruff and the tests; the native core's build and tests
+  with gcc and clang, with sanitizers and in release; and for the app the typecheck, unit tests and a
+  production build. CI has no denylist; that check only runs on the owner's machines.
 
 To run them by hand:
 

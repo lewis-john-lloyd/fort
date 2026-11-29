@@ -13,5 +13,6 @@ Tools behind [docs/blueprint-reading.md](../../docs/blueprint-reading.md).
 The ground truth for real drawings, and the reading pipeline's research code, live in the owner's Drive
 (`housing/fort_dev/eval/`), because the real drawings describe a real house.
 
-The models used are PP-OCRv6-small (detector and recognizer, ONNX), run here through the `onnxocr` package
-from PyPI with ONNX Runtime; the browser version will run the same models with ONNX Runtime Web.
+The models used are PP-OCRv6-small (detector and recognizer, ONNX), from the `onnxocr` package on PyPI,
+run here with ONNX Runtime; the browser version will run the same models with ONNX Runtime Web. Load them
+through `research/models.py`, by manifest id, so a candidate model is compared by swapping the id.

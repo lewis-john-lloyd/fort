@@ -248,3 +248,44 @@ labels, so selection, not recognition, was the bottleneck, and the gains came fr
 **Cost.** Many readings per photo (8 orientations, two image variants), so ingest is a heavy job (decision
 11). Parameters were tuned on two photos; held-out data must confirm them. What it misses goes to the
 confirm step.
+
+## 19. CMake with presets builds the native core, natively and to WASM
+
+**Decided.** The C++ in `native/` builds with CMake (3.25 or later) and Ninja, driven by
+`CMakePresets.json`: `debug`, `release`, `sanitize` (address and undefined-behavior sanitizers) and `wasm`
+(the Emscripten toolchain). Tests are plain executables run by CTest. Third-party C++ arrives through
+FetchContent pinned by URL and SHA-256. Warnings are errors on gcc, clang and MSVC.
+
+**Why.** Emscripten ships a CMake toolchain file, so one build description covers the native test build
+on macOS, Linux and Windows and the WASM build the app loads. Eigen, Ceres and nearly every C++ library
+the solver might use build with CMake. Presets make each configuration one command, the same in CI and
+on the owner's machines. Bazel was the alternative: hermetic and familiar, but heavy for one repo, and
+its Emscripten and Windows support takes more upkeep than the project needs. Meson is cleaner but has
+less of the C++ ecosystem behind it. Make and SCons don't do the WASM and Windows builds without
+hand-written toolchain logic.
+
+**Cost.** CMake's language. Builds are not hermetic: the compiler is whatever the machine has, so CI
+builds with both gcc and clang to catch what one accepts and the other doesn't. The WASM preset needs
+the Emscripten SDK installed and `EMSDK` set; CI doesn't build it yet.
+
+## 20. Third-party models sit behind roles, manifests and adapters
+
+**Decided.** The pipeline asks for a role (text detector, text recognizer, symbol detector, and later
+feature matcher and depth), never a model. Each model is described by a manifest
+(`app/src/models/manifests/`): its role, its adapter family, its file's SHA-256, where the file comes
+from and under what license, and how to prepare its input. An adapter per family turns that family's
+conventions into the role's interface. Outputs stay close to the model's evidence: a recognizer returns
+per-frame character probabilities, not strings, so grammar-constrained decoding and voting don't depend on
+the model. Inference runs through a backend interface, ONNX Runtime Web first. Research code loads the
+same manifests (`research/models.py`), so an eval compares candidates by manifest id, and the winner is
+already described the way the app loads it. A file is checked against its hash before any session is
+opened on it.
+
+**Why.** The OCR work swapped readers many times (RapidOCR, PP-OCRv5, PP-OCRv6 small and tiny), and
+symbol detection and feature matching will do the same. With the boundary in place, trying a new model is
+a manifest plus, for a new family, one adapter, and choosing it is an eval result rather than a code
+change. Hashes keep a swapped or corrupted file from running.
+
+**Cost.** An adapter per family, and role interfaces that must be general enough for models not yet
+chosen; a model whose output doesn't fit a role's interface needs that interface widened. Model files are
+not in the repo, so a fetch step (to come) brings them in and serves them from the app's origin.

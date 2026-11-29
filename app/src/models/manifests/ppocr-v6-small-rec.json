@@ -1,0 +1,32 @@
+{
+  "id": "ppocr-v6-small-rec",
+  "role": "text-recognizer",
+  "family": "ppocr-ctc",
+  "version": "PP-OCRv6 small",
+  "sha256": "5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634",
+  "source": {
+    "kind": "pypi-wheel",
+    "package": "onnxocr",
+    "version": "4.0.0",
+    "path": "onnxocr/models/ppocrv6/small/rec/rec.onnx"
+  },
+  "license": { "spdx": "Apache-2.0", "url": "https://github.com/jingsongliujing/OnnxOCR" },
+  "input": {
+    "layout": "NCHW",
+    "channels": "bgr",
+    "height": 48,
+    "width": "dynamic",
+    "scale": 0.00392156862745098,
+    "mean": [0.5, 0.5, 0.5],
+    "std": [0.5, 0.5, 0.5]
+  },
+  "options": {
+    "charset": {
+      "path": "onnxocr/models/ppocrv6/ppocrv6_dict.txt",
+      "sha256": "769e7fa79bb297b5f18d8dbd149e364a45bc61f2b3f574e5ea836f0b261c23a6"
+    },
+    "blank": 0,
+    "appendSpace": true,
+    "classes": 18710
+  }
+}
