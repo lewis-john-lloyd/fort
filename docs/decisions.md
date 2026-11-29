@@ -308,3 +308,21 @@ labeled plans we don't have and would still need this geometry to produce coordi
 lines are missed today, and opening kinds near the edge of a rule (an off-center glass line) can be wrong
 until the opening labels are fused in. Rules tuned on one owner's drawings can overfit them; the held-out
 synthetic plans and, later, labeled real plans guard against that.
+
+## 22. A plan is solved from the photo, wall directions and dimensions together, in two passes
+
+**Decided.** One level's plan is a single robust least-squares problem over node positions and the photo's
+homography: nodes where the photo shows them, walls along multiples of 45 degrees, and each dimension as the
+distance between the wall faces, centers or openings its extension lines point at. Dimensions are tied to
+features first in the photo, then again in the solved plan, where perspective is gone. A small dense
+Levenberg-Marquardt solver in C++ does it, with central-difference Jacobians. Details and eval:
+[plan-solve.md](plan-solve.md).
+
+**Why.** On held-out synthetic plans every node lands within 1 in of the truth (0.33 in RMS) and the scale
+within 0.1%, and a misread label is flagged rather than followed in most cases (decision 15). Solving the
+perspective and the plan together means no separate rectification step and no reference object. The
+dense solver keeps the first version small and dependency-free; one level has a few hundred unknowns.
+
+**Cost.** Dense normal equations grow with the square of the unknowns, so whole-house solves with photos
+will need the sparse solver (Eigen or Ceres, decision 9). Numerical Jacobians are slower and less exact
+than analytic ones. Walls off the 45 degree grid are allowed but get no direction prior.

@@ -33,6 +33,8 @@ endif()
 add_library(fort_core
   src/filter.cpp
   src/image.cpp
+  src/lm.cpp
+  src/plan.cpp
   src/ridges.cpp
   src/robust.cpp
   src/segments.cpp
@@ -47,6 +49,8 @@ target_link_libraries(fort_core PRIVATE fort_warnings)
 if(NOT EMSCRIPTEN)
   add_executable(fort_walls tools/fort_walls.cpp)
   target_link_libraries(fort_walls PRIVATE fort_core fort_warnings)
+  add_executable(fort_plan tools/fort_plan.cpp)
+  target_link_libraries(fort_plan PRIVATE fort_core fort_warnings)
 endif()
 
 include(CTest)
