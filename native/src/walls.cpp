@@ -21,6 +21,8 @@ struct Pair {
   int other_side;
   double o0;  // overlap along other, from other.a
   double o1;
+  bool composite = false;  // a third line runs its whole length between the two (two layers)
+  double layer = 0.0;      // that line's offset from ref, along perp(ref.dir)
 };
 
 struct Piece {
@@ -28,6 +30,8 @@ struct Piece {
   Vec2 b;
   double t = 0.0;
   bool alive = true;
+  bool layered = false;
+  double layer = 0.0;  // composite: the layer line's offset from the centerline, along n()
   [[nodiscard]] double length() const { return dist(a, b); }
   [[nodiscard]] Vec2 u() const { return normalized(b - a); }
   [[nodiscard]] Vec2 n() const { return perp(u()); }
@@ -95,14 +99,16 @@ std::vector<Pair> find_pairs(const std::vector<Segment>& segs, const WallParams&
   return pairs;
 }
 
-// The drawing's wall thicknesses: peaks of the length-weighted pair separation histogram that hold at least
-// 15% of the strongest and lie within a factor of two of it (exterior and interior walls, say).
-std::vector<double> thickness_peaks(const std::vector<Pair>& pairs, const WallParams& p) {
+// The drawing's wall thicknesses: peaks of the length-weighted pair separation histogram, each supported by
+// several pairs, holding at least 10% of the strongest and within max_ratio of it (exterior and interior
+// walls, say). Two-layer pairs are left out; they are accepted on their own terms.
+std::vector<double> thickness_peaks(const std::vector<Pair>& pairs, const WallParams& p, double max_ratio) {
   const double bin = 0.5;
   const auto nbins = static_cast<std::size_t>(p.max_separation / bin) + 2;
   std::vector<double> h(nbins, 0.0);
   std::vector<int> count(nbins, 0);
   for (const auto& q : pairs) {
+    if (q.composite) continue;
     h[static_cast<std::size_t>(q.separation / bin)] += q.s1 - q.s0;
     ++count[static_cast<std::size_t>(q.separation / bin)];
   }
@@ -123,11 +129,13 @@ std::vector<double> thickness_peaks(const std::vector<Pair>& pairs, const WallPa
     if (near[i] < 3) sm[i] = 0.0;
   }
   const auto top = static_cast<std::size_t>(std::max_element(sm.begin(), sm.end()) - sm.begin());
-  const double mode = (static_cast<double>(top) + 0.5) * bin;
   std::vector<double> peaks;
+  if (sm[top] <= 0.0) return peaks;
+  const double mode = (static_cast<double>(top) + 0.5) * bin;
   for (std::size_t i = 1; i + 1 < nbins; ++i) {
     const double v = (static_cast<double>(i) + 0.5) * bin;
-    if (sm[i] >= sm[i - 1] && sm[i] > sm[i + 1] && sm[i] >= 0.15 * sm[top] && v >= 0.5 * mode && v <= 2.0 * mode) {
+    if (sm[i] >= sm[i - 1] && sm[i] > sm[i + 1] && sm[i] >= 0.10 * sm[top] && v <= max_ratio * mode &&
+        v >= mode / max_ratio) {
       peaks.push_back(v);
     }
   }
@@ -178,7 +186,13 @@ Piece merge(const Piece& A, const Piece& B) {
     smin = std::min(smin, dot(q - c, u));
     smax = std::max(smax, dot(q - c, u));
   }
-  return {c + u * smin, c + u * smax, (A.t * la + B.t * lb) / (la + lb), true};
+  const double layer_a = (dot(u, A.u()) >= 0 ? 1.0 : -1.0) * A.layer;
+  const double layer_b = (dot(u, B.u()) >= 0 ? 1.0 : -1.0) * B.layer;
+  // only pieces that saw the layer line say where it is (where it breaks, a piece has none)
+  const double wa = A.layered ? la : 0.0;
+  const double wb = B.layered ? lb : 0.0;
+  const double layer = wa + wb > 0.0 ? (layer_a * wa + layer_b * wb) / (wa + wb) : 0.0;
+  return {c + u * smin, c + u * smax, (A.t * la + B.t * lb) / (la + lb), true, wa + wb > 0.0, layer};
 }
 
 // Fraction of across-wall samples at a wall end that are inked: a cap line closing the wall.
@@ -328,19 +342,72 @@ WallGraph extract_walls(const Field& ink, const std::vector<Segment>& all_segs, 
   }
   auto pairs = find_pairs(segs, p);
   if (pairs.empty()) return out;
-  // a pair lying inside a wider, wall-thick pair (a window's glass line and one face) is not a wall. The
-  // wall thicknesses are estimated, the nested pairs dropped, and the thicknesses estimated again.
+  // stairs: four or more evenly spaced parallel lines. A pair is a stair's if each of its lines has another
+  // parallel line beyond it at the same spacing; a two-layer wall's three lines don't qualify.
   {
-    const auto first = thickness_peaks(pairs, p);
-    const double wide_lo = first.empty() ? 0.0 : p.mode_low * *std::min_element(first.begin(), first.end());
+    auto has_line_at = [&](std::size_t from, Vec2 n, double offset, double s0, double s1, const Vec2 u, Vec2 origin) {
+      for (std::size_t k = 0; k < segs.size(); ++k) {
+        if (k == from || line_angle_between(segs[k].dir(), u) > p.pair_angle) continue;
+        const double oa = dot(segs[k].a - origin, n);
+        const double ob = dot(segs[k].b - origin, n);
+        if (std::fabs(0.5 * (oa + ob) - offset) > 0.15 * std::fabs(offset) + 1.0) continue;
+        const double k0 = std::min(dot(segs[k].a - origin, u), dot(segs[k].b - origin, u));
+        const double k1 = std::max(dot(segs[k].a - origin, u), dot(segs[k].b - origin, u));
+        if (std::min(k1, s1) - std::max(k0, s0) >= 0.6 * (s1 - s0)) return true;
+      }
+      return false;
+    };
+    std::vector<Pair> kept;
+    for (const auto& q : pairs) {
+      const Segment& R = segs[q.ref];
+      const Vec2 u = R.dir();
+      const Vec2 n = perp(u) * static_cast<double>(q.ref_side);  // from ref toward other
+      const double d = q.separation;
+      const bool before = has_line_at(q.ref, n, -d, q.s0, q.s1, u, R.a);
+      const bool beyond = has_line_at(q.other, n, 2.0 * d, q.s0, q.s1, u, R.a);
+      const bool far_before = before && has_line_at(q.ref, n, -2.0 * d, q.s0, q.s1, u, R.a);
+      const bool far_beyond = beyond && has_line_at(q.other, n, 3.0 * d, q.s0, q.s1, u, R.a);
+      if ((before && beyond) || far_before || far_beyond) continue;
+      // dimension rows: extension lines cross straight through both lines and past them; nothing crosses a
+      // wall that way (window caps and meeting walls stop at its faces)
+      int through = 0;
+      const double lo = std::min(0.0, d) - 3.0;
+      const double hi = std::max(0.0, d) + 3.0;
+      for (const auto& s : segs) {
+        if (line_angle_between(s.dir(), u) < 60.0 * kPi / 180.0) continue;
+        const double sa = dot(s.a - R.a, u);
+        const double sb = dot(s.b - R.a, u);
+        if (0.5 * (sa + sb) < q.s0 || 0.5 * (sa + sb) > q.s1) continue;
+        const double na = dot(s.a - R.a, n);
+        const double nb = dot(s.b - R.a, n);
+        if (std::min(na, nb) <= lo && std::max(na, nb) >= hi) ++through;
+      }
+      if (through >= 2) continue;
+      kept.push_back(q);
+    }
+    pairs = std::move(kept);
+    if (pairs.empty()) return out;
+  }
+  // A pair lying inside a wider pair is not a wall of its own. When its inner line runs only part of the way
+  // (a window's glass line) the wider pair is a wall with a window; when it runs the whole way, the wider
+  // pair is one wall drawn in two layers (a foundation wall and the framed wall on it, say). The wall
+  // thicknesses are estimated, the nested pairs dropped, and the thicknesses estimated again.
+  std::vector<double> first;
+  {
+    first = thickness_peaks(pairs, p, 1e9);
+    const double first_thin = first.empty() ? 0.0 : *std::min_element(first.begin(), first.end());
+    const double wide_lo = p.mode_low * first_thin;
     const double wide_hi = first.empty() ? 0.0 : p.mode_high * *std::max_element(first.begin(), first.end());
     std::vector<std::size_t> order(pairs.size());
     for (std::size_t i = 0; i < order.size(); ++i) order[i] = i;
     std::sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return pairs[a].separation > pairs[b].separation; });
     std::vector<char> nested(pairs.size(), 0);
+    // how much of each pair lies inside wider pairs: a layer pair can span several of them, where walls
+    // meeting the inner face break it into pieces
+    std::vector<double> covered(pairs.size(), 0.0);
     for (std::size_t oi = 0; oi < order.size(); ++oi) {
-      const Pair& P = pairs[order[oi]];
-      if (P.separation < wide_lo || P.separation > wide_hi) continue;
+      Pair& P = pairs[order[oi]];
+      const bool wall_thick = P.separation >= wide_lo && P.separation <= wide_hi;
       const Segment& R = segs[P.ref];
       const Vec2 u = R.dir();
       const Vec2 n = perp(u);
@@ -365,7 +432,39 @@ WallGraph extract_walls(const Field& ink, const std::vector<Segment>& all_segs, 
         const double a0 = std::min(dot(q0 - R.a, u), dot(q1 - R.a, u));
         const double a1 = std::max(dot(q0 - R.a, u), dot(q1 - R.a, u));
         const double within = std::max(0.0, std::min(a1, P.s1) - std::max(a0, P.s0));
-        if (within >= 0.7 * (a1 - a0)) nested[q] = 1;
+        if (within < 0.8 * (P.s1 - P.s0) && within < 0.7 * (a1 - a0)) continue;
+        bool full = within >= 0.8 * (P.s1 - P.s0);
+        if (full && !P.composite) {
+          // the line of Q strictly inside P is the layer boundary; each layer must itself be wall-thick, so
+          // a dimension line beside a wall doesn't make a two-layer wall of it
+          const double off_r = 0.5 * (dot(QR.a - R.a, n) + dot(QR.b - R.a, n));
+          const double off_o = 0.5 * (dot(QO.a - R.a, n) + dot(QO.b - R.a, n));
+          const double mid = 0.5 * (lo_off + hi_off);
+          const double layer = std::fabs(off_r - mid) < std::fabs(off_o - mid) ? off_r : off_o;
+          const double far = P.ref_side * P.separation;
+          const double l1 = std::fabs(layer);
+          const double l2 = std::fabs(far - layer);
+          // each layer must be one of the drawing's pair spacings (the layer pairs make peaks of their own);
+          // a counter run or a stair's lines don't space out that way
+          auto is_peak = [&](double v) {
+            for (double f : first) {
+              if (std::fabs(v - f) <= 0.15 * f) return true;
+            }
+            return false;
+          };
+          const bool layers_ok = l1 >= wide_lo && l1 <= wide_hi && l2 >= wide_lo && l2 <= wide_hi && is_peak(l1) &&
+                                 is_peak(l2);
+          if (layers_ok) {
+            P.composite = true;
+            P.layer = layer;
+          } else {
+            full = false;
+          }
+        }
+        if (full || wall_thick) {
+          covered[q] += within;
+          if (covered[q] >= 0.7 * (a1 - a0)) nested[q] = 1;
+        }
       }
     }
     std::vector<Pair> kept;
@@ -373,8 +472,45 @@ WallGraph extract_walls(const Field& ink, const std::vector<Segment>& all_segs, 
       if (nested[i] == 0) kept.push_back(pairs[i]);
     }
     pairs = std::move(kept);
+    // A drawing's two-layer walls are one construction: they share a thickness and make up a real share of
+    // its walls. Scattered three-line patterns (a counter run against a wall, a stair's edge) do neither.
+    std::vector<std::pair<double, double>> comp;  // separation, length
+    double total = 0.0;
+    for (const auto& q : pairs) {
+      total += q.s1 - q.s0;
+      if (q.composite) comp.emplace_back(q.separation, q.s1 - q.s0);
+    }
+    if (!comp.empty()) {
+      std::sort(comp.begin(), comp.end());
+      double half = 0.0;
+      for (const auto& c : comp) half += 0.5 * c.second;
+      double median = comp.front().first;
+      for (const auto& c : comp) {
+        half -= c.second;
+        if (half <= 0) {
+          median = c.first;
+          break;
+        }
+      }
+      double agree = 0.0;
+      for (const auto& c : comp) {
+        if (std::fabs(c.first - median) <= 0.15 * median) agree += c.second;
+      }
+      const bool enough = agree >= 0.1 * total;
+      for (auto& q : pairs) {
+        if (q.composite && (!enough || std::fabs(q.separation - median) > 0.15 * median)) q.composite = false;
+      }
+    }
   }
-  const auto peaks = thickness_peaks(pairs, p);
+  // single-layer walls stay within about twice the thinnest; counters and fixtures don't
+  auto peaks = thickness_peaks(pairs, p, 1e9);
+  // a drawing with hardly any single-layer walls: their thicknesses are the layers' (first-pass peaks)
+  if (peaks.empty()) peaks = first;
+  if (!peaks.empty()) {
+    const double thinnest = *std::min_element(peaks.begin(), peaks.end());
+    peaks.erase(std::remove_if(peaks.begin(), peaks.end(), [&](double v) { return v > p.single_max * thinnest; }),
+                peaks.end());
+  }
   if (peaks.empty()) return out;
   const double thin = *std::min_element(peaks.begin(), peaks.end());
   const double thick = *std::max_element(peaks.begin(), peaks.end());
@@ -384,13 +520,33 @@ WallGraph extract_walls(const Field& ink, const std::vector<Segment>& all_segs, 
   out.thicknesses = peaks;
   out.px_per_inch = px_per_in;
 
+  // the drawing's two-layer wall thicknesses: separations of the pairs found to be two-layer, weighted by length
+  std::vector<double> composite_thicknesses;
+  {
+    std::vector<Pair> comp;
+    for (const auto& q : pairs) {
+      if (q.composite) {
+        comp.push_back(q);
+        comp.back().composite = false;  // thickness_peaks leaves two-layer pairs out
+      }
+    }
+    if (!comp.empty()) composite_thicknesses = thickness_peaks(comp, p, 1e9);
+  }
+
   // claim faces, longest overlap first
   std::sort(pairs.begin(), pairs.end(), [](const Pair& a, const Pair& b) { return a.s1 - a.s0 > b.s1 - b.s0; });
   // a line is the face of at most one wall, whichever side the wall is on
   std::vector<std::vector<Interval>> claims(segs.size());
   std::vector<Piece> pieces;
   for (const auto& q : pairs) {
-    if (q.separation < p.mode_low * thin || q.separation > p.mode_high * thick) continue;
+    if (q.separation < p.mode_low * thin) continue;
+    // a two-layer wall where its layer line breaks (at a window, say) is still one of the drawing's
+    // two-layer thicknesses
+    bool two_layer_thick = false;
+    for (double c : composite_thicknesses) two_layer_thick = two_layer_thick || std::fabs(q.separation - c) <= 0.08 * c + 1.0;
+    // a two-layer pair is checked by its structure (a full-length middle line, wall-thick layers), not a ratio
+    const double limit = (q.composite || two_layer_thick) ? p.max_separation : p.mode_high * thick;
+    if (q.separation > limit) continue;
     auto& cr = claims[q.ref];
     auto& co = claims[q.other];
     if (claimed(cr, q.s0, q.s1) > p.claim_limit || claimed(co, q.o0, q.o1) > p.claim_limit) continue;
@@ -404,7 +560,9 @@ WallGraph extract_walls(const Field& ink, const std::vector<Segment>& all_segs, 
     const Vec2 p1 = R.a + u * q.s1;
     const Vec2 f0 = O.a + ou * dot(p0 - O.a, ou);
     const Vec2 f1 = O.a + ou * dot(p1 - O.a, ou);
-    pieces.push_back({(p0 + f0) * 0.5, (p1 + f1) * 0.5, 0.5 * (dist(p0, f0) + dist(p1, f1)), true});
+    // a composite's layer line, from the centerline along the piece's normal (the piece runs along ref)
+    const double layer = q.composite ? q.layer - q.ref_side * 0.5 * q.separation : 0.0;
+    pieces.push_back({(p0 + f0) * 0.5, (p1 + f1) * 0.5, 0.5 * (dist(p0, f0) + dist(p1, f1)), true, q.composite, layer});
   }
 
   // join pieces of one wall split where another wall meets a face
@@ -553,6 +711,7 @@ WallGraph extract_walls(const Field& ink, const std::vector<Segment>& all_segs, 
     for (double s = 0.0; s <= L; s += 1.0) {
       bool any = false;
       for (double a = -0.2 * w.t; a <= 0.2 * w.t && !any; a += 1.0) {
+        if (w.layered && std::fabs(a - w.layer) <= 2.5) continue;  // the line between the layers
         const Vec2 q = w.at(s, a);
         const int x = static_cast<int>(std::lround(q.x));
         const int y = static_cast<int>(std::lround(q.y));
@@ -705,9 +864,10 @@ WallGraph extract_walls(const Field& ink, const std::vector<Segment>& all_segs, 
   }
 
   // graph: nodes at ends and T splits, merged within 2 px
+  const double merge_px = std::max(2.0, 0.25 * mode);
   auto node = [&](Vec2 q) {
     for (std::size_t k = 0; k < out.nodes.size(); ++k) {
-      if (dist(out.nodes[k], q) <= 2.0) return static_cast<int>(k);
+      if (dist(out.nodes[k], q) <= merge_px) return static_cast<int>(k);
     }
     out.nodes.push_back(q);
     return static_cast<int>(out.nodes.size() - 1);
@@ -724,12 +884,12 @@ WallGraph extract_walls(const Field& ink, const std::vector<Segment>& all_segs, 
     for (double c : cuts) {
       if (c <= prev + 1.0 || c >= W.length() - 1.0) continue;
       const int nn = node(W.at(c));
-      if (nn != prev_node) out.walls.push_back({prev_node, nn, W.t});
+      if (nn != prev_node) out.walls.push_back({prev_node, nn, W.t, W.layered, W.layer});
       prev = c;
       prev_node = nn;
     }
     const int last = node(W.b);
-    if (last != prev_node) out.walls.push_back({prev_node, last, W.t});
+    if (last != prev_node) out.walls.push_back({prev_node, last, W.t, W.layered, W.layer});
   }
 
   // keep the building: drop small wall components (stroked lettering pairs up too) and anything away from
@@ -754,15 +914,30 @@ WallGraph extract_walls(const Field& ink, const std::vector<Segment>& all_segs, 
         box[r] = {std::min(box[r][0], q.x), std::min(box[r][1], q.y), std::max(box[r][2], q.x), std::max(box[r][3], q.y)};
       }
     }
+    // grow the building from its largest component: any substantial component near one already kept joins
+    // it (a building can come apart where a junction is missed)
     const auto biggest = static_cast<std::size_t>(std::max_element(length.begin(), length.end()) - length.begin());
-    const auto& bb = box[biggest];
     const double margin = 10.0 * mode;
+    std::vector<char> keep(nn, 0);
+    keep[biggest] = 1;
+    auto near = [&](const std::array<double, 4>& a, const std::array<double, 4>& b) {
+      return a[2] >= b[0] - margin && a[0] <= b[2] + margin && a[3] >= b[1] - margin && a[1] <= b[3] + margin;
+    };
+    for (bool grew = true; grew;) {
+      grew = false;
+      for (std::size_t r = 0; r < nn; ++r) {
+        if (keep[r] != 0 || length[r] < 15.0 * mode) continue;
+        for (std::size_t s = 0; s < nn && keep[r] == 0; ++s) {
+          if (keep[s] != 0 && near(box[r], box[s])) {
+            keep[r] = 1;
+            grew = true;
+          }
+        }
+      }
+    }
     std::vector<WallEdge> kept;
     for (const auto& e : out.walls) {
-      const auto r = find(static_cast<std::size_t>(e.a));
-      const auto& b = box[r];
-      const bool near = b[2] >= bb[0] - margin && b[0] <= bb[2] + margin && b[3] >= bb[1] - margin && b[1] <= bb[3] + margin;
-      if (length[r] >= 15.0 * mode && near) kept.push_back(e);
+      if (keep[find(static_cast<std::size_t>(e.a))] != 0) kept.push_back(e);
     }
     out.walls = std::move(kept);
   }

@@ -165,7 +165,7 @@ def on_wall(p, w, tol=1.0):
 
 
 class Plan:
-    def __init__(self, rng):
+    def __init__(self, rng, composite=None):
         self.rng = rng
         self.prec = rng.choice(["inch", "half", "quarter", "sixteenth"])
         self.W = rand_len(rng, 28, 46, self.prec)
@@ -175,6 +175,10 @@ class Plan:
         self.chamfer = rng.random() < 0.5
         self.C = rand_len(rng, 6, 10, "inch") if self.chamfer else 0
         self.te = rng.choice([5.5, 6.0, 6.5]) * S
+        # an exterior drawn in two layers (a foundation wall with a framed wall on it): (total, outer layer)
+        self.layer = None
+        if composite:
+            self.te, self.layer = composite
         self.ti = rng.choice([4.5, 4.75, 5.0]) * S
         self.xs1 = self.GW + self.W
         W1, D, C = self.xs1, self.D, self.C
@@ -475,6 +479,13 @@ def draw_walls(sh, plan):
         c = cv2.approxPolyDP(c, 0.8 * sh.SS, True).reshape(-1, 2).astype(float) / sh.SS
         q = np.round((c + 0.5 / sh.SS) * 16).astype(np.int32)
         cv2.polylines(sh.img, [q], True, 0, sh.lw, cv2.LINE_AA, 4)
+    if plan.layer:
+        # the line between the layers, inside the exterior band only (cut where the band is cut, at doors)
+        line = np.full((sh.h, sh.w), 255, np.uint8)
+        q = np.round(np.array([sh.P(v) for v in inset(plan.outer, plan.layer)]) * 16).astype(np.int32)
+        cv2.polylines(line, [q], True, 0, sh.lw, cv2.LINE_AA, 4)
+        band = cv2.resize(m, (sh.w, sh.h), interpolation=cv2.INTER_AREA) > 0
+        sh.img = np.where(band, np.minimum(sh.img, line), sh.img)
 
 
 def draw_openings(sh, plan):
@@ -704,7 +715,12 @@ def dimensions(sh, plan):
 
 def make_plan(seed):
     rng = random.Random(seed)
-    plan = Plan(rng)
+    # two-layer exteriors come from their own stream, so plans without them are unchanged
+    crng = random.Random(seed * 7 + 3)
+    composite = None
+    if crng.random() < 0.35:
+        composite = (crng.choice([12.0, 12.5, 13.5]) * S, crng.choice([7.5, 8.0, 8.5]) * S)
+    plan = Plan(rng, composite)
     total_ft = plan.xs1 / FT
     # fill most of the sheet, like a real plan at quarter-inch scale
     px_per_ft = min(rng.uniform(30, 42), 3300 / total_ft, 1900 / (plan.D / FT))
@@ -789,6 +805,12 @@ def geometry_truth(sh, plan, dims, to_photo):
                 "a_in": inch(w.a),
                 "b_in": inch(w.b),
                 "t_in": w.t / S,
+                # two layers: the line between them, from the centerline toward the left of a to b (the
+                # exterior's left is inside), in inches and in photo px
+                "layer_in": (plan.layer - w.t / 2) / S if plan.layer and w.kind == "exterior" else None,
+                "layer_px": round((plan.layer - w.t / 2) * t_px / w.t, 2)
+                if plan.layer and w.kind == "exterior"
+                else None,
             }
         )
     junctions = []

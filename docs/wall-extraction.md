@@ -7,17 +7,19 @@ and the scorer are in `research/blueprint/`.
 ## Results
 
 Scored by `research/blueprint/walleval.py` against made-up plans from `synthplan.py`, photographed badly
-(perspective, curl, shadow, blur, noise, JPEG). Development plans are seeds 1 to 12; held-out plans, seeds
-101 to 108, were not looked at while tuning.
+(perspective, curl, shadow, blur, noise, JPEG). About a third of the plans have an exterior drawn in two
+layers (a foundation wall with a framed wall on it). Development plans are seeds 1 to 12; held-out plans,
+seeds 101 to 108, were not looked at while tuning.
 
 | | Development (12) | Held out (8) |
 |---|---|---|
-| Wall centerline recall | 99.0% | 99.8% |
-| Wall centerline precision | 99.9% | 99.5% |
-| Thickness within 1.5 px | 100% | 100% |
-| Junction recall / precision | 93.1% / 98.8% | 97.3% / 95.7% |
-| Opening recall / precision | 94.7% / 97.6% | 97.9% / 88.7% |
-| Opening kind right, when found | 99.4% | 98.9% |
+| Wall centerline recall | 98.7% | 98.3% |
+| Wall centerline precision | 98.8% | 99.8% |
+| Thickness within 1.5 px | 98.8% | 100% |
+| Two-layer walls: layer line within 2.5 px | 94% | 95% |
+| Junction recall / precision | 91% / 96% | 96% / 97% |
+| Opening recall / precision | 92% / 91% | 96% / 84% |
+| Opening kind right, when found | 99% | 99% |
 
 A wall counts as found where its centerline is covered within max(3 px, 0.35 of its thickness) and 6
 degrees; openings are part of their wall, so a wall must be bridged across its doors. A junction is found
@@ -25,13 +27,14 @@ when a node joining two or more walls is within 8 px. An opening matches within 
 Each photo takes about 2 s on one core, almost all of it the ridge filter.
 
 On real blueprint photos (no ground truth yet; checked by eye) the building's walls come out, including
-walls at 45 degrees, with lettering and title blocks rejected. Known gaps there:
+walls at 45 degrees and foundation walls drawn in two layers, with lettering and title blocks rejected.
+Known gaps there:
 
-- **Composite walls.** A wall drawn with three lines (a foundation wall with a furred stud wall inside it,
-  say) doesn't fit the two-face model, and is mostly missed.
 - **Window or slider.** Where a window's face lines break, the gap is read from its marks, and a glass line
   slightly off center reads as a slider. The planned fix is to use the opening labels the text reader already
   finds ("WINDOW", "BI-FOLDING", "PATIO DOOR") next to each opening.
+- **Clutter in service rooms.** Appliance and fixture outlines that happen to sit a wall's thickness apart
+  can pass as short walls.
 - **Short walls.** A wall that is almost all door, between two junctions, is sometimes missed, and with it
   its junctions.
 
@@ -46,24 +49,31 @@ walls at 45 degrees, with lettering and title blocks rejected. Known gaps there:
    breaks (text, junctions, noise).
 4. **Pairs.** Two parallel segments a wall's thickness apart, overlapping, are a wall's two faces. Short
    segments get an angle tolerance in proportion to their few pixels.
-5. **Thicknesses.** The drawing's wall thicknesses are the peaks of the length-weighted pair separation
-   histogram that several pairs support, within a factor of two of the strongest. A pair inside a wider
-   wall-thick pair (a window's glass line and a face) is not a wall. Pairs are kept from 0.75 of the thinnest
-   peak to 1.3 of the thickest, so stair treads, counters and dimension rows drop out without a known scale.
-6. **Claims.** A line is the face of at most one wall; longest pairs claim first.
-7. **Directions.** The drawing's wall directions are the peaks of the piece angle histogram; a short piece
+5. **Stairs and dimension rows.** Four or more evenly spaced parallel lines are a stair; a pair crossed
+   straight through by two or more lines (extension lines) is a pair of dimension rows. Neither is a wall.
+6. **Thicknesses.** The drawing's wall thicknesses are the peaks of the length-weighted pair separation
+   histogram that several pairs support. A pair inside a wider wall-thick pair is not a wall: if its inner
+   line runs only part of the way it is a window's glass line; if it runs the whole way, the wider pair is
+   one wall drawn in two layers, provided each layer is itself one of the drawing's pair spacings and the
+   two-layer walls agree on one thickness and make up a real share of the drawing. Single walls are kept from
+   0.75 of the thinnest peak to 1.3 of the thickest (peaks beyond 2.2 times the thinnest are counters and
+   fixtures); two-layer walls are judged by that structure instead.
+7. **Claims.** A line is the face of at most one wall; longest pairs claim first.
+8. **Directions.** The drawing's wall directions are the peaks of the piece angle histogram; a short piece
    must agree with one and takes it.
-8. **Joining and openings.** Collinear pieces split where another wall meets one face are joined. A longer
+9. **Joining and openings.** Collinear pieces split where another wall meets one face are joined. A longer
    gap is bridged only with evidence for an opening: a quarter arc (radius searched near the gap, which
    gives the door's width), bifold zigzags, a slider's staggered panels, glass spanning the gap, a dashed
    garage door, or end caps on both jambs (a cased opening). A free wall end facing another wall across a
    swing or bifold door is extended to it.
-9. **Windows.** Ink between a wall's faces, along more than 1.5 of its thickness.
-10. **Junctions.** A wall end near another wall's centerline snaps to the crossing, as an L or a T that
+10. **Windows.** Ink between a wall's faces, along more than 1.5 of its thickness (in a two-layer wall, away
+    from the line between the layers).
+11. **Junctions.** A wall end near another wall's centerline snaps to the crossing, as an L or a T that
     splits the other wall. An end with no junction, cap or opening is unsupported; a wall with no supported
     end is dropped.
-11. **The building.** Small wall components (lettering pairs up too) and components away from the largest
-    one (a title block, a border) are dropped.
+12. **The building.** Grown from the largest wall component: any substantial component near one already
+    kept joins it. Small components (lettering pairs up too) and those away from the building (a title
+    block, a border) are dropped.
 
 Scale is never needed: the rough pixels per inch used for door width limits comes from the thinnest wall
 thickness, taken as 4.75 in.
@@ -74,6 +84,9 @@ thickness, taken as 4.75 in.
   are read from the ink between the faces instead.
 - **Claims per side of a line.** A face and a door leaf then made a wall beside the real one.
 - **A crossing test** (no line may cross a wall's interior): window caps cross every wall with a window.
+  Lines crossing straight through and past both faces are another matter; that is the dimension-row test.
+- **Ratio limits for two-layer walls.** Whether to compare to the thinnest or the thickest single wall, some
+  drawing broke it; their structure is the better test.
 
 ## Running it
 

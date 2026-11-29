@@ -87,8 +87,24 @@ def score_image(gt, pred):
     pb = nodes[[w["b"] for w in pw]] if pw else np.zeros((0, 2))
     pt = np.array([w["t"] for w in pw], float)
 
-    gp, gd, gth, _ = samples(ga, gb, gt_t)
+    gp, gd, gth, gown = samples(ga, gb, gt_t)
     hit, t_pred = cover(gp, gd, np.maximum(3.0, 0.35 * gth), pa, pb, pt)
+    # two-layer walls: is the line between the layers where it should be (within 2.5 px)?
+    layer_ok = layer_n = 0
+    for k in np.nonzero([gt["walls"][int(o)].get("layer_px") is not None for o in gown])[0]:
+        layer_n += 1
+        if hit[k] < 0:
+            continue
+        g = gt["walls"][int(gown[k])]
+        n_g = np.array([-gd[k][1], gd[k][0]])
+        target = gp[k] + n_g * g["layer_px"]
+        w = pw[int(hit[k])]
+        d = pb[int(hit[k])] - pa[int(hit[k])]
+        u = d / np.hypot(*d)
+        n_p = np.array([-u[1], u[0]])
+        foot = pa[int(hit[k])] + u * np.dot(gp[k] - pa[int(hit[k])], u)
+        if w.get("layer") is not None and np.hypot(*(foot + n_p * w["layer"] - target)) <= 2.5:
+            layer_ok += 1
     recall = float((hit >= 0).mean()) if len(gp) else 1.0
     terr = np.abs(t_pred[hit >= 0] - gth[hit >= 0])
 
@@ -128,6 +144,7 @@ def score_image(gt, pred):
         "junctions": (j_found, len(gj), j_true, len(jn)),
         "openings": (matched, len(go), len(po)),
         "kinds": kinds,
+        "layers": (layer_ok, layer_n),
     }
 
 
@@ -145,6 +162,8 @@ def summarize(results):
     op = sum(r["openings"][2] for r in results.values())
     kinds = sum((r["kinds"] for r in results.values()), Counter())
     right = sum(v for (g, p), v in kinds.items() if g == p)
+    lo = sum(r["layers"][0] for r in results.values())
+    ln = sum(r["layers"][1] for r in results.values())
     t = [r["t_within_1_5"] for r in results.values() if r["t_within_1_5"] is not None]
     return {
         "wall_recall": rec,
@@ -155,6 +174,7 @@ def summarize(results):
         "opening_recall": om / max(og, 1),
         "opening_precision": om / max(op, 1),
         "opening_kind_accuracy": right / max(om, 1),
+        "two_layer_walls_layer_found": lo / ln if ln else None,
         "kind_confusion": {f"{g}->{p}": v for (g, p), v in sorted(kinds.items()) if g != p},
     }
 

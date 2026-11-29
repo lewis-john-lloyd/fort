@@ -117,6 +117,48 @@ void finds_the_door_and_the_window() {
   CHECK(window);
 }
 
+// An outline drawn in two layers (a foundation wall and a framed wall on it, say): three lines, 10 px apart,
+// with a single-layer interior wall across the middle.
+fort::Gray two_layer_room() {
+  auto img = draw::paper(520, 380);
+  for (double inset : {0.0, 10.0, 20.0}) {
+    const double x0 = 40 + inset, y0 = 40 + inset, x1 = 480 - inset, y1 = 340 - inset;
+    draw::line(img, {x0, y0}, {x1, y0});
+    draw::line(img, {x1, y0}, {x1, y1});
+    draw::line(img, {x1, y1}, {x0, y1});
+    draw::line(img, {x0, y1}, {x0, y0});
+  }
+  // the interior wall meets the inner face: open the inner line where it joins
+  for (int y : {60, 320}) {
+    for (int x = 255; x <= 265; ++x) {
+      for (int d = -2; d <= 2; ++d) img.at(x, y + d) = draw::kPaper;
+    }
+  }
+  draw::line(img, {255, 60}, {255, 320});
+  draw::line(img, {265, 60}, {265, 320});
+  return img;
+}
+
+void a_wall_drawn_in_two_layers_is_one_wall() {
+  const auto g = extract(two_layer_room());
+  int layered = 0;
+  for (const auto& w : g.walls) {
+    const Vec2 a = g.nodes[static_cast<std::size_t>(w.a)];
+    const Vec2 b = g.nodes[static_cast<std::size_t>(w.b)];
+    const bool interior = std::fabs(a.x - 260) < 3 && std::fabs(b.x - 260) < 3;
+    if (interior) continue;
+    CHECK_NEAR(w.thickness, 20.0, 1.5);
+    if (w.layered) {
+      ++layered;
+      CHECK(std::fabs(w.layer) < 1.5);  // the layer line is at the center here
+    }
+  }
+  CHECK(layered >= 4);
+  CHECK(covered_length(g, {50, 50}, {470, 50}) > 0.95);
+  CHECK(covered_length(g, {260, 60}, {260, 320}) > 0.9);
+  CHECK(g.openings.empty());  // the line between the layers is not a window
+}
+
 void nothing_outside_the_building() {
   const auto g = extract(room());
   for (const auto& n : g.nodes) CHECK(n.y > 30.0);  // not the dimension line at y 20
@@ -126,9 +168,11 @@ void nothing_outside_the_building() {
 
 int main() {
   if (const char* dump = std::getenv("FORT_TEST_DUMP")) fort::write_pgm(dump, room());
+  if (const char* dump = std::getenv("FORT_TEST_DUMP2")) fort::write_pgm(dump, two_layer_room());
   finds_the_walls_and_their_thickness();
   the_interior_wall_meets_the_top_wall_at_a_t();
   finds_the_door_and_the_window();
   nothing_outside_the_building();
+  a_wall_drawn_in_two_layers_is_one_wall();
   return fort::test::result();
 }

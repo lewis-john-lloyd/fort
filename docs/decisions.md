@@ -304,9 +304,9 @@ Drafted plans follow conventions (walls as two face lines, doors as arcs, window
 that geometry reads exactly, and exact geometry is what the plan solve needs. A learned detector would need
 labeled plans we don't have and would still need this geometry to produce coordinates.
 
-**Cost.** Drafting styles outside the conventions it knows need new rules: composite walls drawn with three
-lines are missed today, and opening kinds near the edge of a rule (an off-center glass line) can be wrong
-until the opening labels are fused in. Rules tuned on one owner's drawings can overfit them; the held-out
+**Cost.** Drafting styles outside the conventions it knows need new rules (walls drawn in two layers needed
+one), and opening kinds near the edge of a rule (an off-center glass line) can be wrong until the opening
+labels are fused in. Rules tuned on one owner's drawings can overfit them; the held-out
 synthetic plans and, later, labeled real plans guard against that.
 
 ## 22. A plan is solved from the photo, wall directions and dimensions together, in two passes

@@ -14,21 +14,22 @@ rotation and translation only: the scale has to be right too.
 
 | | Development (12) | Held out (8) |
 |---|---|---|
-| Node error, RMS | 0.36 in | 0.33 in |
+| Node error, RMS | 0.37 in | 0.38 in |
 | Nodes within 1 in | 97.6% | 100% |
-| Worst node | 2.2 in | 0.9 in |
-| Scale error | 0.10% | 0.06% |
-| Dimensions tied to wall features | 240 of 255 | 140 of 146 |
-| With 10% of labels misread by 1 to 24 in: node RMS | 0.36 in | 1.2 in |
-| Misread labels flagged (off by more than 1 in) | 27 of 28 | 16 of 18 |
-| Correct labels flagged | 4 of 212 | 2 of 122 |
-| With no dimensions: shape RMS (scale fitted) | 1.5 in | 2.7 in |
-| With no dimensions: scale error | 7% | 7% |
+| Worst node | 2.1 in | 0.9 in |
+| Scale error | 0.10% | 0.08% |
+| Dimensions tied to wall features | 219 of 253 | 135 of 147 |
+| With 10% of labels misread by 1 to 24 in: node RMS | 0.38 in | 0.34 in |
+| Misread labels flagged (off by more than 1 in) | 26 of 27 | 17 of 18 |
+| Correct labels flagged | 10 of 192 | 2 of 117 |
 
-The held-out misread case loses accuracy on one small plan with few dimensions, where a misread label
-pulls the photographed geometry with it. That is the intended weighting: on real blueprints drawn lines are
+The plans include exterior walls drawn in two layers (see [wall-extraction.md](wall-extraction.md)); fewer
+dimensions tie to features on those (on plans without them, 95% did).
+
+With few dimensions, a misread label can pull the photographed geometry with it (an earlier held-out set
+had one such plan, 3 in off). That is the intended weighting: on real blueprints drawn lines are
 only accurate to a pen width, several inches at 1/4 in to the foot, so a written dimension outweighs the
-drawing. Without dimensions the shape still comes out, but the scale is only the wall-thickness guess.
+drawing. Without dimensions the shape still comes out (about 1.5 to 3 in RMS with the scale fitted), but the scale is only the wall-thickness guess, about 7% off.
 
 On real blueprint photos, with dimensions as the text reader actually read them and the extractor's walls,
 the dimensions that tie to a wall feature all agree with the solved plan within 1 in. Dimensions whose

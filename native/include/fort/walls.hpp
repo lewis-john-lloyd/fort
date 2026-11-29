@@ -31,6 +31,7 @@ struct WallParams {
   double overlap_factor = 0.5;   // a pair must overlap at least this many thicknesses
   double mode_low = 0.75;        // keep pairs from this multiple of the thinnest wall thickness peak
   double mode_high = 1.3;        // to this multiple of the thickest
+  double single_max = 2.2;       // single-layer wall thicknesses, up to this multiple of the thinnest
   double claim_limit = 0.25;      // a pair is refused if this much of a face side is already claimed
   double ink_threshold = 0.12;    // ink fraction that counts as drawn
   double nominal_thickness_in = 4.75;  // the dominant wall's assumed thickness, for a rough scale
@@ -51,7 +52,9 @@ struct WallOpening {
 struct WallEdge {
   int a = -1;
   int b = -1;
-  double thickness = 0.0;  // px
+  double thickness = 0.0;  // px, face to face
+  bool layered = false;    // drawn in two layers (a foundation wall and the framed wall on it, say)
+  double layer = 0.0;      // then: the line between them, from the centerline toward the left of a to b, px
 };
 
 struct WallGraph {

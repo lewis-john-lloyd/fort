@@ -45,8 +45,10 @@ void write_graph(const std::string& path, const fort::WallGraph& g) {
   }
   out << "],\n \"walls\": [";
   for (std::size_t i = 0; i < g.walls.size(); ++i) {
-    std::snprintf(buf, sizeof buf, "%s{\"a\": %d, \"b\": %d, \"t\": %.2f}", i ? ", " : "", g.walls[i].a, g.walls[i].b,
-                  g.walls[i].thickness);
+    char layer[32] = "null";
+    if (g.walls[i].layered) std::snprintf(layer, sizeof layer, "%.2f", g.walls[i].layer);
+    std::snprintf(buf, sizeof buf, "%s{\"a\": %d, \"b\": %d, \"t\": %.2f, \"layer\": %s}", i ? ", " : "", g.walls[i].a,
+                  g.walls[i].b, g.walls[i].thickness, layer);
     out << buf;
   }
   out << "],\n \"openings\": [";
