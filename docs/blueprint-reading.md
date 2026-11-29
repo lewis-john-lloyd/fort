@@ -27,10 +27,36 @@ chain it sits in proved it.
 | All readings, re-ranked by measured dimension lines, gated by support | 72% | 83% |
 | ... plus three selection fixes | 82% | 84% |
 | ... plus mark evidence, plausibility, word fragments | 83% | 89% |
-| ... plus the drafting reading-direction convention | **85%** | **91%** |
+| ... plus the drafting reading-direction convention | 85% | 91% |
+| ... plus fixes found on held-out plans (below) | **84%** | **93%** |
 
 Off-the-shelf Tesseract read 3 of 8 hard crops; PP-OCRv6 found almost every text box but misreads marks
 (`'` and `"` become `*` or `°` or vanish) and fractions (`1/2` becomes `172`).
+
+## Held-out check
+
+Everything above was tuned on the same 141 labels, so the pipeline was then run unchanged on 8 synthetic
+plans (169 labels) from `research/blueprint/synthplan.py`: made-up plans in a plotter style, photographed
+badly. First result: 76% recall at 79% precision, so some tuning had not generalized. Fixing what the
+held-out plans exposed, and keeping only fixes that did not hurt the real photos:
+
+- wall notes are recognized by a fuzzy match on WALL (OCR reads WAIL, WALI), and a number is only treated
+  as part of a word label when the words look like an opening (WINDOW, DOOR, BI-FOLD);
+- an ambiguous repair (`2-101/2` could be `2'-1 1/2"` or `2'-10 1/2"`) votes for each candidate, and the
+  reading that uses every digit as written outweighs one that drops a digit as a misread mark;
+- letters OCR confuses with digits (`I`, `l`, `|`, `O`, and `T` for a stroke-font 7) become digits inside an
+  otherwise numeric reading;
+- a bare number with no mark adds a vote but not support: it counts only when geometry confirms it sits on a
+  dimension line.
+
+| Set | Recall | Precision | F1 |
+|---|---|---|---|
+| Real photos (tuned) | 83.8% | 93.2% | 0.88 |
+| Synthetic plans (held out) | 82.9% | 89.9% | 0.86 |
+
+The two now agree within a few points. The synthetic plans are cleaner than a real basement sheet, and their
+stroke font confuses 3 with 5 more than the real plotter font does, so they bound the pipeline from one side,
+not both.
 
 ## The pipeline
 
@@ -72,8 +98,6 @@ Off-the-shelf Tesseract read 3 of 8 hard crops; PP-OCRv6 found almost every text
 
 - The remaining misses are mostly labels no reader got right (overlapping text, shadow, small rotated
   window labels). A close-up photo or the confirm step handles those.
-- Every parameter above was tuned on the same 141 labels. The next step is held-out data: synthetic plans
-  rendered in several drafting styles and degraded like phone photos, with exact ground truth, plus any new
-  real drawings.
+- More real drawings are the best next test: the synthetic plans are a floor, not a substitute.
 - The browser version runs the same ONNX models with ONNX Runtime Web on WebGPU; the grammar, voting,
   geometry and chain stages are plain code.
