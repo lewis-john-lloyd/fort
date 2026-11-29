@@ -46,6 +46,9 @@ old project always opens: the app migrates it forward and never rewrites `source
 
 ## The data model
 
+The schema is `app/src/model/project.ts`. Lengths are meters; a blueprint dimension also keeps its text
+and its exact length in 1/64 inch, so chains sum exactly.
+
 - **Site**: one per project, with its own coordinate frame (optionally georeferenced). Holds the
   structures: the house, a garage, a shed, a deck.
 - **Levels**: elevation slabs, not numbered floors, so split levels, half stories, vaults and open

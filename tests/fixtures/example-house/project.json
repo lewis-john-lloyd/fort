@@ -1,0 +1,49 @@
+{
+  "schema": "fort.project",
+  "version": 1,
+  "name": "Example House",
+  "site": { "origin": { "lat": 0.01, "lon": -0.02 }, "northRotation": 0 },
+  "sources": [
+    { "id": "s-plan", "kind": "blueprint", "path": "sources/ground-plan.png", "asOf": "2000-01-01", "label": "ground plan" },
+    { "id": "s-tape", "kind": "tape", "label": "tape readings by alex" }
+  ],
+  "structures": [{ "id": "st-house", "name": "1 Sample Way", "kind": "house" }],
+  "levels": [{ "id": "l-ground", "structure": "st-house", "name": "ground", "elevation": 0 }],
+  "nodes": [
+    { "id": "n-sw", "level": "l-ground", "x": 0, "y": 0 },
+    { "id": "n-se", "level": "l-ground", "x": 9.144, "y": 0 },
+    { "id": "n-ne", "level": "l-ground", "x": 9.144, "y": 6.096 },
+    { "id": "n-nw", "level": "l-ground", "x": 0, "y": 6.096 }
+  ],
+  "walls": [
+    { "id": "w-south", "level": "l-ground", "from": "n-sw", "to": "n-se", "thickness": 0.15, "height": 2.44, "baseOffset": 0, "phase": "existing", "provenance": { "kind": "blueprint", "source": "s-plan", "confidence": 0.9 } },
+    { "id": "w-east", "level": "l-ground", "from": "n-se", "to": "n-ne", "thickness": 0.15, "height": 2.44, "baseOffset": 0, "phase": "existing", "provenance": { "kind": "blueprint", "source": "s-plan", "confidence": 0.9 } },
+    { "id": "w-north", "level": "l-ground", "from": "n-ne", "to": "n-nw", "thickness": 0.15, "height": 2.44, "baseOffset": 0, "phase": "existing", "provenance": { "kind": "blueprint", "source": "s-plan", "confidence": 0.9 } },
+    { "id": "w-west", "level": "l-ground", "from": "n-nw", "to": "n-sw", "thickness": 0.15, "height": 2.44, "baseOffset": 0, "phase": "existing", "provenance": { "kind": "inferred", "confidence": 0.5 } }
+  ],
+  "openings": [
+    { "id": "o-door", "wall": "w-south", "kind": "door", "along": 3, "width": 0.9, "height": 2.03, "sill": 0, "phase": "existing", "provenance": { "kind": "blueprint", "source": "s-plan", "confidence": 0.8 } },
+    { "id": "o-window", "wall": "w-east", "kind": "window", "along": 3, "width": 1.2, "height": 1.2, "sill": 0.9, "phase": "existing", "provenance": { "kind": "blueprint", "source": "s-plan", "confidence": 0.8 } }
+  ],
+  "devices": [
+    { "id": "d-outlet-1", "kind": "outlet", "attach": { "on": "wall", "wall": "w-south", "face": "left", "along": 6, "height": 0.3 }, "circuit": "c-counter", "phase": "existing", "provenance": { "kind": "measured", "source": "s-tape", "confidence": 0.95 } },
+    { "id": "d-switch-1", "kind": "switch", "attach": { "on": "wall", "wall": "w-south", "face": "left", "along": 3.8, "height": 1.2 }, "circuit": "c-bedroom", "phase": "existing", "provenance": { "kind": "inferred", "confidence": 0.4 } },
+    { "id": "d-data-1", "kind": "data", "attach": { "on": "wall", "wall": "w-north", "face": "left", "along": 2, "height": 0.3 }, "phase": "existing", "provenance": { "kind": "measured", "source": "s-tape", "confidence": 0.95 } }
+  ],
+  "panels": [
+    { "id": "p-main", "template": "panel-40-space-200a", "attach": { "on": "wall", "wall": "w-west", "face": "left", "along": 2, "height": 1.5 }, "label": "main panel", "phase": "existing", "provenance": { "kind": "measured", "source": "s-tape", "confidence": 0.95 } }
+  ],
+  "breakers": [
+    { "id": "b-main", "panel": "p-main", "spaces": [1, 3], "amps": 200, "kind": "main" },
+    { "id": "b-counter", "panel": "p-main", "spaces": [5], "amps": 20, "kind": "gfci", "circuit": "c-counter" },
+    { "id": "b-bedroom", "panel": "p-main", "spaces": [6], "amps": 15, "kind": "afci", "circuit": "c-bedroom" }
+  ],
+  "circuits": [
+    { "id": "c-counter", "label": "kitchen counter east" },
+    { "id": "c-bedroom", "label": "bedroom 2" }
+  ],
+  "constraints": [
+    { "id": "k-south", "kind": "distance", "between": ["n-sw", "n-se"], "meters": 9.144, "source": "s-plan", "text": "30'-0\"", "ticks": 23040, "sigma": 0.01, "robust": true },
+    { "id": "k-east", "kind": "distance", "between": ["n-se", "n-ne"], "meters": 6.1, "source": "s-tape", "sigma": 0.003, "robust": false }
+  ]
+}

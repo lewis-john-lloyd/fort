@@ -22,8 +22,9 @@ stays in the owner's own storage, and the code never holds any of it.
 
 ## What the app can do
 
-The app does not exist yet. These are the limits it is built to, and each will be enforced by a test when
-the code that needs it lands:
+These are the limits the app is built to. The Content Security Policy, the served headers and the
+dependency allowlist are already held by tests (`app/test/headers.test.ts`, `tests/test_repo_rules.py`); the
+rest get theirs when the code that needs them lands:
 
 - **No server.** The app is static files. Nothing it computes or loads leaves the machine except the
   project files it saves to the owner's Drive.

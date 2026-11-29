@@ -40,3 +40,32 @@ def test_no_em_dashes_in_tracked_text():
         if EM_DASH in text and path.name != Path(__file__).name:
             found.append(str(path.relative_to(ROOT)))
     assert not found, found
+
+
+# The app's npm dependencies. Adding one is a reviewed change to this list (docs/safety.md).
+ALLOWED_DEPENDENCIES: set[str] = set()
+ALLOWED_DEV_DEPENDENCIES = {"@webgpu/types", "typescript", "vite", "vitest"}
+
+
+def test_npm_dependencies_are_allowlisted_and_pinned_exactly():
+    import json
+
+    package = json.loads((ROOT / "app" / "package.json").read_text())
+    deps = package.get("dependencies", {})
+    dev = package.get("devDependencies", {})
+    assert set(deps) <= ALLOWED_DEPENDENCIES, set(deps) - ALLOWED_DEPENDENCIES
+    assert set(dev) <= ALLOWED_DEV_DEPENDENCIES, set(dev) - ALLOWED_DEV_DEPENDENCIES
+    for name, version in {**deps, **dev}.items():
+        assert re.fullmatch(r"\d+\.\d+\.\d+", version), (name, version)
+
+
+def test_the_lockfile_pins_every_package_to_the_npm_registry_with_a_hash():
+    import json
+
+    lock = json.loads((ROOT / "app" / "package-lock.json").read_text())
+    assert lock["lockfileVersion"] == 3
+    for path, entry in lock["packages"].items():
+        if not path or entry.get("link"):
+            continue
+        assert entry.get("resolved", "").startswith("https://registry.npmjs.org/"), path
+        assert entry.get("integrity", "").startswith("sha512-"), path

@@ -9,7 +9,8 @@ Renovation modeling comes later.
 Everything runs on the owner's machine, in Chrome, using its GPU. Projects are saved to the owner's
 Google Drive or to a local folder. There is no server.
 
-Nothing is built yet. Start with:
+Milestone 1 (blueprint to plan) is under way: the app shell with its security headers and GPU probe, the
+`project.json` schema, and the blueprint dimension parser are in `app/`. Start with:
 
 - [docs/architecture.md](docs/architecture.md): the pieces, the project folder and the data model
 - [docs/decisions.md](docs/decisions.md): what was decided, why, and what it costs
