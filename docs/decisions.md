@@ -231,3 +231,20 @@ developer files made outside the app are kept apart from the app's own tree. Bot
 house records.
 
 **Cost.** One picker step in the app before it can create `housing/fort/`, and two places to look.
+
+## 18. Blueprint text is read by pretrained OCR, grammar, voting and geometry, not a trained model
+
+**Decided.** Blueprint labels are read with PP-OCRv6-small (pretrained, ONNX) at every orientation the
+drawing's lines allow, on the photo and on a line-free copy; readings are repaired by the dimension grammar,
+voted per location with weights for mark evidence and the drafting reading-direction convention, re-ranked
+by each label's measured dimension line under a fitted perspective rectification, gated by support, and
+checked by chain sums. The research and its eval are in [blueprint-reading.md](blueprint-reading.md).
+
+**Why.** On a location-aware eval of 141 real labels it reaches 85% recall at 91% precision, from 28% for
+the first off-the-shelf attempt, with no training. A correct reading exists somewhere in the pool for 93% of
+labels, so selection, not recognition, was the bottleneck, and the gains came from drawing knowledge
+(grammar, conventions, geometry) rather than a better reader.
+
+**Cost.** Many readings per photo (8 orientations, two image variants), so ingest is a heavy job (decision
+11). Parameters were tuned on two photos; held-out data must confirm them. What it misses goes to the
+confirm step.

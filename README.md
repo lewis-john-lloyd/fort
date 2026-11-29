@@ -14,6 +14,7 @@ Milestone 1 (blueprint to plan) is under way: the app shell with its security he
 
 - [docs/architecture.md](docs/architecture.md): the pieces, the project folder and the data model
 - [docs/decisions.md](docs/decisions.md): what was decided, why, and what it costs
+- [docs/blueprint-reading.md](docs/blueprint-reading.md): how blueprint text is read, and its eval
 - [docs/safety.md](docs/safety.md): how this public repo stays free of a real house's data, and where that
   data lives
 - [docs/development.md](docs/development.md): setup, the hooks and CI
