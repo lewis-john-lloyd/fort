@@ -8,7 +8,7 @@
  */
 
 export const SCHEMA = "fort.project";
-export const CURRENT_VERSION = 1;
+export const CURRENT_VERSION = 2;
 
 export type Id = string;
 
@@ -79,6 +79,47 @@ export interface Wall extends Element {
   height: number;
   /** Bottom of the wall above the level's elevation; 0 for a full-height wall. */
   baseOffset: number;
+  /** The wall's construction across its thickness, from its left face (left of `from` to `to`) to its right.
+   * The thicknesses add up to the wall's. Omitted: one layer, the whole wall. */
+  layers?: WallLayer[];
+}
+
+/** One layer of a wall's thickness, made of parts stacked bottom to top (decision 23): a foundation wall with a
+ * pony wall on it is one layer of two parts; the framing against its inside face is another layer. */
+export interface WallLayer {
+  thickness: number;
+  parts: WallPart[];
+}
+
+/** Part of a layer: from the top of the part below it (or the wall's base) up to its own top (or, for the
+ * last part, the wall's top when omitted). */
+export interface WallPart {
+  material: "framed" | "concrete" | "block" | "brick" | "other" | "none" | "unknown";
+  top?: Profile;
+  provenance?: Provenance;
+}
+
+/** A height that varies along a wall: points by distance from the wall's `from` node, straight between them,
+ * level beyond the first and last. Two points at the same distance make a step. */
+export type Profile = Array<{ along: number; height: number }>;
+
+/** A profile's height at a distance along the wall. */
+export function heightAt(profile: Profile, along: number): number {
+  if (profile.length === 0) return Number.NaN;
+  const first = profile[0]!;
+  const last = profile[profile.length - 1]!;
+  if (along <= first.along) return first.height;
+  if (along >= last.along) return last.height;
+  for (let i = 1; i < profile.length; i++) {
+    const a = profile[i - 1]!;
+    const b = profile[i]!;
+    if (along <= b.along) {
+      // at a step, the height just past it
+      if (b.along === a.along) continue;
+      return a.height + ((b.height - a.height) * (along - a.along)) / (b.along - a.along);
+    }
+  }
+  return last.height;
 }
 
 export interface Opening extends Element {
@@ -164,7 +205,10 @@ export interface Project {
 
 /** A step from one version to the next. MIGRATIONS[n] turns version n into version n + 1. */
 type Migration = (doc: Record<string, unknown>) => Record<string, unknown>;
-const MIGRATIONS: Readonly<Record<number, Migration>> = {};
+const MIGRATIONS: Readonly<Record<number, Migration>> = {
+  // 2 adds wall layers; a version 1 wall, without them, is one layer
+  1: (doc) => doc,
+};
 
 export type Loaded = { ok: true; project: Project } | { ok: false; errors: string[] };
 
@@ -267,6 +311,64 @@ export function validate(doc: Record<string, unknown>): string[] {
     return undefined;
   };
 
+  const MATERIALS = ["framed", "concrete", "block", "brick", "other", "none", "unknown"];
+  const profile = (where: string, pr: unknown, height: number): Profile | undefined => {
+    if (pr === undefined) return undefined;
+    if (!Array.isArray(pr) || pr.length === 0) return void errors.push(`${where}: a profile needs points`);
+    let prev = -Infinity;
+    for (const pt of pr) {
+      if (!isObject(pt) || typeof pt.along !== "number" || typeof pt.height !== "number") {
+        return void errors.push(`${where}: a profile point needs along and height`);
+      }
+      finite(where, pt.along, pt.height);
+      if (pt.along < prev) return void errors.push(`${where}: profile points out of order`);
+      if (pt.height < -1e-9 || pt.height > height + 1e-9) return void errors.push(`${where}: height outside the wall`);
+      prev = pt.along;
+    }
+    return pr as Profile;
+  };
+  const layers = (where: string, w: Record<string, unknown>) => {
+    const list = w.layers;
+    if (!Array.isArray(list) || list.length === 0) return void errors.push(`${where}: layers must be a non-empty list`);
+    const height = typeof w.height === "number" ? w.height : 0;
+    let sum = 0;
+    list.forEach((layer, i) => {
+      const at = `${where} layer ${i}`;
+      if (!isObject(layer)) return void errors.push(`${at}: not a layer`);
+      if (typeof layer.thickness !== "number" || !(layer.thickness > 0)) errors.push(`${at}: needs a positive thickness`);
+      else sum += layer.thickness;
+      const parts = layer.parts;
+      if (!Array.isArray(parts) || parts.length === 0) return void errors.push(`${at}: needs parts`);
+      let below: Profile | undefined;
+      parts.forEach((part, k) => {
+        const pat = `${at} part ${k}`;
+        if (!isObject(part)) return void errors.push(`${pat}: not a part`);
+        if (!MATERIALS.includes(part.material as string)) errors.push(`${pat}: unknown material`);
+        if (part.top === undefined && k < parts.length - 1) errors.push(`${pat}: needs a top, with parts above it`);
+        const top = profile(`${pat} top`, part.top, height);
+        // each part's top stays at or above the one below it: check at every point of either
+        if (top && below) {
+          for (const s of [...top, ...below].map((pt) => pt.along)) {
+            if (heightAt(top, s) < heightAt(below, s) - 1e-9) return void errors.push(`${pat}: top below the part under it`);
+          }
+        }
+        if (part.provenance !== undefined) {
+          const pv = part.provenance;
+          if (!isObject(pv) || typeof pv.confidence !== "number" || pv.confidence < 0 || pv.confidence > 1) {
+            errors.push(`${pat}: provenance needs a confidence from 0 to 1`);
+          }
+        }
+        below = top ?? below;
+        return undefined;
+      });
+      return undefined;
+    });
+    if (typeof w.thickness === "number" && Math.abs(sum - w.thickness) > 0.001) {
+      errors.push(`${where}: layers add up to ${sum.toFixed(3)} m, not the wall's ${w.thickness} m`);
+    }
+    return undefined;
+  };
+
   items("levels").forEach((l) => (ref(`level ${l.id}`, "structures", l.structure), finite(`level ${l.id}`, l.elevation)));
   items("nodes").forEach((n) => (ref(`node ${n.id}`, "levels", n.level), finite(`node ${n.id}`, n.x, n.y)));
   items("walls").forEach((w) => {
@@ -277,6 +379,7 @@ export function validate(doc: Record<string, unknown>): string[] {
     ref(where, "nodes", w.to);
     if (w.from === w.to) errors.push(`${where}: starts and ends at the same node`);
     finite(where, w.thickness, w.height, w.baseOffset);
+    if (w.layers !== undefined) layers(where, w);
   });
   items("openings").forEach((o) => {
     element(`opening ${o.id}`, o);

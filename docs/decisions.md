@@ -326,3 +326,21 @@ dense solver keeps the first version small and dependency-free; one level has a 
 **Cost.** Dense normal equations grow with the square of the unknowns, so whole-house solves with photos
 will need the sparse solver (Eigen or Ceres, decision 9). Numerical Jacobians are slower and less exact
 than analytic ones. Walls off the 45 degree grid are allowed but get no direction prior.
+
+## 23. Walls are built of layers, each a stack of parts with heights along the wall
+
+**Decided.** A wall may list layers across its thickness, from its left face to its right, adding up to its
+thickness. Each layer is a stack of parts, bottom to top (concrete, framed, block, brick, other, none or
+unknown), each up to a top that is a profile along the wall: points by distance from the wall's start,
+straight between them, two points at one distance for a step. A wall without layers is one layer, so
+version 1 projects load unchanged as version 2.
+
+**Why.** Real walls are not one thing of one height. A partial foundation wall's top can step or slope with
+the grade along its length, framing can stand against it or on it, and the plan drawing shows the layers but
+not their heights. Layers with parts and profiles describe all of those, so the 3D view, the stud overlay and
+where a device's box can sit come out right, and a height measured later (from photos, or a tape) can be
+added to one part without touching the rest. "Unknown" lets the drawing's layers in before anyone has said
+what they are.
+
+**Cost.** More to validate and to render: the renderer extrudes each part between its profiles rather than one
+box per wall, and editing a profile needs its own tool. Openings still cut the whole wall.

@@ -1,6 +1,6 @@
 {
   "schema": "fort.project",
-  "version": 1,
+  "version": 2,
   "name": "Example House",
   "site": { "origin": { "lat": 0.01, "lon": -0.02 }, "northRotation": 0 },
   "sources": [
@@ -18,7 +18,14 @@
   "walls": [
     { "id": "w-south", "level": "l-ground", "from": "n-sw", "to": "n-se", "thickness": 0.15, "height": 2.44, "baseOffset": 0, "phase": "existing", "provenance": { "kind": "blueprint", "source": "s-plan", "confidence": 0.9 } },
     { "id": "w-east", "level": "l-ground", "from": "n-se", "to": "n-ne", "thickness": 0.15, "height": 2.44, "baseOffset": 0, "phase": "existing", "provenance": { "kind": "blueprint", "source": "s-plan", "confidence": 0.9 } },
-    { "id": "w-north", "level": "l-ground", "from": "n-ne", "to": "n-nw", "thickness": 0.15, "height": 2.44, "baseOffset": 0, "phase": "existing", "provenance": { "kind": "blueprint", "source": "s-plan", "confidence": 0.9 } },
+    { "id": "w-north", "level": "l-ground", "from": "n-ne", "to": "n-nw", "thickness": 0.3, "height": 2.44, "baseOffset": 0, "phase": "existing", "provenance": { "kind": "blueprint", "source": "s-plan", "confidence": 0.9 },
+      "layers": [
+        { "thickness": 0.1, "parts": [{ "material": "framed" }] },
+        { "thickness": 0.2, "parts": [
+          { "material": "concrete", "top": [{ "along": 0, "height": 1.2 }, { "along": 4, "height": 1.2 }, { "along": 4, "height": 0.6 }, { "along": 9.144, "height": 0.4 }], "provenance": { "kind": "measured", "source": "s-tape", "confidence": 0.9 } },
+          { "material": "framed" }
+        ] }
+      ] },
     { "id": "w-west", "level": "l-ground", "from": "n-nw", "to": "n-sw", "thickness": 0.15, "height": 2.44, "baseOffset": 0, "phase": "existing", "provenance": { "kind": "inferred", "confidence": 0.5 } }
   ],
   "openings": [

@@ -55,6 +55,9 @@ and its exact length in 1/64 inch, so chains sum exactly.
   stairwells are ordinary cases.
 - **Walls**: parametric segments (centerline, thickness, height, base elevation) joined at nodes, with
   openings (doors, windows) as children. Floors, ceilings and roofs hang off levels.
+  A wall can be built of layers across its thickness, each a stack of parts bottom to top with heights that
+  vary along the wall (a foundation wall whose top steps with grade, the framing against it, a pony wall on
+  it).
 - **Devices**: outlets, switches, data and phone jacks, boxes and fixtures, stored relative to their wall
   (distance along it, height, which face), so they move with the wall when the solver refines it.
 - **Electrical**: a graph from panel to space to breaker to circuit to devices, with cable runs as lines
