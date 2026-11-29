@@ -89,6 +89,8 @@ residuals makes a bad reading obvious instead of quietly spreading it across the
 
 ## 8. Photos place things on solved walls; full SfM is an optional layer
 
+**Replaced by 16.**
+
 **Decided.** Once a wall is solved, a photo with the wall's four corners marked gives a homography, and
 devices are placed on the wall from it. Structure from motion and Gaussian splatting produce an optional
 photorealistic layer, registered to the model, off by default.
@@ -161,3 +163,59 @@ from hiding the code.
 
 **Cost.** Every commit pays for the checks, and a slip is public at once, which is why the checks run before
 a commit exists, not only before a push.
+
+## 14. Blueprint dimensions are measurements, and the drawing is topology
+
+**Decided.** A blueprint is ingested from a scan or a phone photo of the sheet: the sheet is rectified using
+its drawn border, and flattened as a developable surface where it curls, using lines known to be straight.
+Wall and opening lines are extracted from the drawing, and the dimension strings are read by OCR, attached to
+their dimension lines, and become distance constraints in the solver. The drawn geometry supplies topology,
+which dimension belongs to which wall, and the starting guess. Text is read along its dimension line's
+direction in both orientations, and a read that doesn't parse as a dimension, or that breaks a chain's sum,
+goes to a confirm step.
+
+**Why.** Dimension text is exact to the drafter's precision, while the drawn lines, photographed, are good to
+about a percent. Dimension chains are redundant (the parts sum to the whole), so a misread digit shows up as a
+chain that no longer closes instead of a silently wrong wall.
+
+**Cost.** OCR on small, rotated, sometimes overlapping text, a dewarping step, and a confirm step in the UI.
+
+## 15. The blueprint is a strong prior, not the truth
+
+**Decided.** Blueprint constraints carry high confidence but a heavy-tailed error model: robust losses, with a
+switch variable per blueprint constraint in the style of switchable constraints from SLAM, so the solver can
+turn one off when the evidence against it is strong. One photo can't override the blueprint; many
+consistent observations can. Every source is dated (the drawing's revision date, a photo's capture time, a
+tape reading's entry), and where observation overrides the drawing, the element's provenance changes to
+observed and the drawing's value is kept as history. A wall the drawing has and the photos don't, or the
+reverse, is a change in topology: the app flags it for the owner to confirm instead of deleting or adding
+the wall on its own.
+
+**Why.** A blueprint is a snapshot of intent at one time, and houses get renovated. Treated as hard
+constraints, a stale drawing would pull every wall toward a house that no longer exists. Treated as robust
+priors, it dominates where nothing contradicts it and gives way where reality does, and the switched-off
+constraints become a map of where the house departs from its plans.
+
+**Cost.** A robust, partly discrete optimization (switch variables, topology hypotheses) is harder to tune and
+to test than plain least squares, and the UI has to explain why a drawn dimension was overruled.
+
+## 16. Photos are localized against the blueprint plan
+
+**Decided.** Replaces 8. Photos are located in the plan solved from the blueprint, then everything is solved
+together. Each photo gets its intrinsics from EXIF; openings (doors, windows), corners and wall-floor and
+wall-ceiling lines are detected and matched to the plan's openings, using width as a descriptor and vanishing
+directions to fix rotation; RANSAC and PnP give a first pose. The joint solve then refines camera poses,
+walls, openings and devices together, with blueprint constraints as robust priors (15), tape measurements as
+tight constraints, and photo observations as reprojection errors. Photos are captured as overlapping
+sequences or video, room by room, so a whole sequence is localized together, and the owner can tag a
+sequence with its room. A device is placed by picking it in any localized photo: the ray meets the wall's
+plane.
+
+**Why.** Structure from motion with nothing to anchor it fails on blank drywall, vaults and open stairwells.
+Anchored to a plan whose openings are labeled, sized and dimensioned, the problem is well posed: the openings
+are where the texture is, and the plan supplies scale. Isolated snapshots alias on repeated identical windows
+and doors; overlapping sequences resolve that.
+
+**Cost.** Opening and layout detectors to run in the browser, a multi-hypothesis matcher, and a capture
+routine the owner has to follow. The photorealistic layer (splats) stays optional, registered to the solved
+cameras.

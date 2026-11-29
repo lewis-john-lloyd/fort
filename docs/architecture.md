@@ -24,8 +24,8 @@ flowchart TB
 
 - **The building graph** is the one source of truth. Every view, overlay and query reads it; meshes and
   photorealistic layers are derived from it and can be rebuilt.
-- **The solver** turns blueprint lines, tape measurements and photo constraints into walls and levels, as
-  a factor graph solved by Levenberg-Marquardt. It reports each constraint's residual, so a bad measurement
+- **The solver** turns blueprint dimensions, tape measurements and localized photos into walls, levels and
+  camera poses, as a factor graph solved by Levenberg-Marquardt, with the blueprint as a robust prior. It reports each constraint's residual, so a bad measurement
   shows up instead of being spread across the model.
 - **Heavy jobs** (structure from motion, Gaussian splat training) are resumable, write their results to
   `derived/`, and are meant for the machine with the most GPU. Any machine can then view the result.
@@ -69,9 +69,19 @@ old project always opens: the app migrates it forward and never rewrites `source
 - **Code conventions are per-project priors**, not constants: stud spacing, outlet and switch heights, box
   sizes. The solver uses them to fill gaps, and measurements override them.
 
+## Milestones
+
+1. **Blueprint to plan.** Ingest sheets (decision 14), solve each level's plan from the dimensions with
+   residuals shown, register the levels to each other through the shared exterior, and view the result in
+   3D. The `project.json` schema and the storage adapter arrive here.
+2. **Photos.** Localize photo sequences against the plan and solve everything together (decisions 15 and
+   16); place devices from photos.
+3. **Panel and circuit mapper.** Panel templates, breakers to circuits to devices, and the two-way
+   highlight. It needs only devices on walls, so it can run alongside 1 or 2.
+
+Then studs and runs, tape-measurement entry beyond the blueprint, and the photorealistic layer.
+
 ## Open questions
 
-- Build order: walls and levels first, then devices, the panel and circuit mapper, studs and runs, and the
-  photorealistic layer; or the circuit mapper earlier, on a rough floor plan.
 - Sign-in under cross-origin isolation (decision 12).
 - Hosting for the static files: it must set the COOP and COEP headers.
