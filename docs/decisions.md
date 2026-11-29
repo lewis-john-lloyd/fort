@@ -344,3 +344,34 @@ what they are.
 
 **Cost.** More to validate and to render: the renderer extrudes each part between its profiles rather than one
 box per wall, and editing a profile needs its own tool. Openings still cut the whole wall.
+
+## 24. Every value can be traced, corrected and redone by the owner
+
+**Decided.** Three rules bind every input path, automatic or manual.
+
+- Correctable. Anything the pipeline produces (a photo's room, a wall, a ledge height, an opening's kind, a
+  dimension's reading) the owner can fix in place in the app, and anything the pipeline can produce the
+  owner can enter by hand. A correction is an observation, not an overwrite: it goes into the solve as an
+  owner source with a tight error, so rerunning the pipeline never undoes it, and the pipeline's own value
+  is kept beside it.
+- Auditable. Every value can answer "where did this come from": the sources and the regions in them (a
+  photo and the pixels of the lines used, a drawing and the text it read), the step and its version, the
+  model ids from the registry (20), the residual in the solve, and every change to it, by whom and when.
+  Changes go to an append-only journal in the project folder; project.json is the current state. Any change
+  can be undone from the journal.
+- Self-service. Nothing in owning a house's model needs a developer: no file editing, no command line, no
+  rebuilding. Suggestions the app is unsure of (a photo's room, a staged duplicate, a photo older than its
+  set) are shown as suggestions to confirm, and a confirmation is recorded like any correction.
+
+Owner corrections and confirmations are also ground truth: with the owner's say-so they become eval cases
+for the step that got it wrong.
+
+**Why.** The pipeline will be wrong in places, and the person who knows the house is the owner, not the
+code. If fixing a value means waiting for a fix to the code, or a fix vanishes on the next run, the owner
+stops trusting the model, and a model nobody trusts is worse than none when someone is about to cut into a
+wall. Keeping the evidence with every value is also what lets the blueprint give way to observation (15)
+without the owner losing the thread.
+
+**Cost.** Every automatic step has to emit its evidence in a form the UI can show, every view needs an edit
+path and an evidence view, and the journal adds storage, a replay to verify it, and merge rules for when the
+pipeline and the owner disagree.
