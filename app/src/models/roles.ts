@@ -79,11 +79,33 @@ export interface SymbolDetector extends RoleModel {
   detect(image: Image): Promise<SymbolDetection[]>;
 }
 
+/** What drew each ink pixel of a plan (decision 27). Index 0 is paper. */
+export const INK_ROLES = ["none", "wall", "opening", "fixture", "text"] as const;
+export type InkRole = (typeof INK_ROLES)[number];
+
+/**
+ * Per-pixel ink and role, at the model's own resolution: a model pixel covers 1/scale image pixels.
+ * Ink is in [0, 1]; a role is an index into INK_ROLES and means nothing where there is no ink.
+ */
+export interface InkRoles {
+  width: number;
+  height: number;
+  scale: number;
+  ink: Float32Array;
+  roles: Uint8Array;
+}
+
+export interface InkRoleLabeler extends RoleModel {
+  /** A plan photo, gray or color, at full size. */
+  label(image: Image): Promise<InkRoles>;
+}
+
 /** Which interface each role is served through. Roles without one yet map to never. */
 export interface RoleInterfaces {
   "text-detector": TextDetector;
   "text-recognizer": TextRecognizer;
   "symbol-detector": SymbolDetector;
+  "ink-role": InkRoleLabeler;
   "feature-matcher": never;
   depth: never;
 }

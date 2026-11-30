@@ -1,0 +1,26 @@
+{
+  "id": "roleseg-unet-2",
+  "role": "ink-role",
+  "family": "fort-unet-roles",
+  "version": "2: widths 12 24 48 64, fine-tuned on varied drafting styles",
+  "sha256": "9201479563a4419153af9f9d3ff2eacc5d90b31d7c95a96758ed2fad387a60b6",
+  "source": { "kind": "owner-drive", "path": "models/roleseg-unet-2.onnx" },
+  "license": { "trainedBy": "research/blueprint/roleseg.py" },
+  "input": {
+    "layout": "NCHW",
+    "channels": "gray",
+    "height": "dynamic",
+    "width": "dynamic",
+    "multipleOf": 8,
+    "scale": 1,
+    "mean": [0],
+    "std": [1]
+  },
+  "options": {
+    "classes": ["none", "wall", "opening", "fixture", "text"],
+    "scale": 0.5,
+    "paperWindow": 15,
+    "paperSigma": 5,
+    "gain": 3
+  }
+}

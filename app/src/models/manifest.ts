@@ -7,16 +7,23 @@
  * manifest plus, if its family is new, one adapter; the eval decides which one is the default.
  *
  * Model files are never in the repo (the guards refuse .onnx). They are fetched from `source`, checked
- * against `sha256`, and served from the app's own origin.
+ * against `sha256`, and served from the app's own origin. A model trained here (on made-up plans) comes
+ * from the owner's own dev folder in Drive, named by its path there, never by a Drive id; in place of a
+ * license it names the repo script that trains it.
  */
 
 /** The jobs a model can do. The pipeline depends on these, not on any model. */
-export const ROLES = ["text-detector", "text-recognizer", "symbol-detector", "feature-matcher", "depth"] as const;
+export const ROLES = ["text-detector", "text-recognizer", "symbol-detector", "ink-role", "feature-matcher", "depth"] as const;
 export type ModelRole = (typeof ROLES)[number];
 
 export type ModelSource =
   | { kind: "url"; url: string }
-  | { kind: "pypi-wheel"; package: string; version: string; path: string };
+  | { kind: "pypi-wheel"; package: string; version: string; path: string }
+  /** A file under the owner's dev folder in Drive, e.g. "models/roleseg-unet-2.onnx". */
+  | { kind: "owner-drive"; path: string };
+
+/** A third-party model's license, or, for a model trained here, the repo script that trains it. */
+export type ModelLicense = { spdx: string; url: string } | { trainedBy: string };
 
 /** How an image becomes the model's input tensor: value = (pixel * scale - mean) / std, per channel. */
 export interface InputSpec {
@@ -40,7 +47,7 @@ export interface ModelManifest {
   version: string;
   sha256: string;
   source: ModelSource;
-  license: { spdx: string; url: string };
+  license: ModelLicense;
   input: InputSpec;
   /** Family-specific settings, checked by that family's adapter (a charset file, thresholds, labels). */
   options?: Record<string, unknown>;
@@ -61,10 +68,7 @@ export function validateManifest(m: unknown): string[] {
   if (!str("version")) errors.push("version is required");
   if (typeof r.sha256 !== "string" || !SHA256.test(r.sha256)) errors.push("sha256 must be 64 lowercase hex");
   errors.push(...validateSource(r.source));
-  const lic = r.license as Record<string, unknown> | undefined;
-  if (!lic || typeof lic.spdx !== "string" || typeof lic.url !== "string" || !lic.url.startsWith("https://")) {
-    errors.push("license needs an spdx id and an https url");
-  }
+  errors.push(...validateLicense(r.license, (r.source as Record<string, unknown> | undefined)?.kind));
   errors.push(...validateInput(r.input));
   if (r.options !== undefined && (typeof r.options !== "object" || r.options === null)) {
     errors.push("options must be an object");
@@ -83,7 +87,26 @@ function validateSource(s: unknown): string[] {
       ? []
       : ["a pypi-wheel source needs package, version and path"];
   }
-  return ["source kind must be url or pypi-wheel"];
+  if (src.kind === "owner-drive") {
+    return typeof src.path === "string" && REL_PATH.test(src.path) && !src.path.split("/").includes("..")
+      ? []
+      : ["an owner-drive source needs a relative path of letters, digits, dots, dashes, underscores and slashes"];
+  }
+  return ["source kind must be url, pypi-wheel or owner-drive"];
+}
+
+const REL_PATH = /^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/;
+
+function validateLicense(l: unknown, sourceKind: unknown): string[] {
+  const lic = l as Record<string, unknown> | undefined;
+  if (lic && "trainedBy" in lic) {
+    if (sourceKind !== "owner-drive") return ["only a model from the owner's drive can be trained here"];
+    return typeof lic.trainedBy === "string" && REL_PATH.test(lic.trainedBy) ? [] : ["trainedBy must be a repo path"];
+  }
+  if (!lic || typeof lic.spdx !== "string" || typeof lic.url !== "string" || !lic.url.startsWith("https://")) {
+    return ["license needs an spdx id and an https url"];
+  }
+  return [];
 }
 
 function validateInput(i: unknown): string[] {

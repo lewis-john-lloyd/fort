@@ -75,8 +75,11 @@ build, and in WSL2 it uses the card through the ordinary Windows NVIDIA driver, 
 3. Check: `python -c "import jax; print(jax.devices())"` lists a CUDA device.
 4. From a clone of the repo: `research/blueprint/train_roleseg.sh ~/fort-runs/NAME`. It generates the
    synthetic sheets, trains, prints per-role scores, exports ONNX and its SHA-256, all under the run folder.
-5. Upload the ONNX file to `fort_dev/models` in Drive and put its hash in the model's manifest
-   (decision 20). The run folder and the weights never go in the repo.
+5. Upload the ONNX file, and the `.npz` weights to fine-tune from later, to `fort_dev/models` in Drive.
+   Its manifest (decisions 20 and 28) names it by path, `{ "kind": "owner-drive", "path":
+   "models/NAME.onnx" }`, with its hash. Research code reads models from a local copy of that folder,
+   `$FORT_OWNER_DRIVE` (default `~/.cache/fort/owner-drive`). The run folder and the weights never go in
+   the repo.
 
 ## Releases
 

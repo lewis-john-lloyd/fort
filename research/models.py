@@ -13,6 +13,7 @@ A new candidate for a role is a new manifest file; nothing here changes.
 
 import hashlib
 import json
+import os
 from importlib import metadata
 from pathlib import Path
 
@@ -30,7 +31,8 @@ def manifests(role=None):
 
 
 def resolve(source):
-    """Local path of a manifest source: a file inside an installed wheel, or a downloaded url in ./models."""
+    """Local path of a manifest source: a file inside an installed wheel, a downloaded url in ./models, or a
+    file in the local copy of the owner's dev folder ($FORT_OWNER_DRIVE)."""
     if source["kind"] == "pypi-wheel":
         dist = metadata.distribution(source["package"])
         if dist.version != source["version"]:
@@ -38,6 +40,9 @@ def resolve(source):
         return Path(dist.locate_file(source["path"]))
     if source["kind"] == "url":
         return Path("models") / source["url"].rsplit("/", 1)[-1]
+    if source["kind"] == "owner-drive":
+        # a local copy of the owner's dev folder in Drive; models trained here live under its models/
+        return Path(os.environ.get("FORT_OWNER_DRIVE", Path.home() / ".cache" / "fort" / "owner-drive")) / source["path"]
     raise ValueError(f"unknown source kind {source['kind']}")
 
 

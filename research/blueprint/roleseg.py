@@ -263,7 +263,9 @@ def export(model, out):
         [helper.make_tensor_value_info("roles", TensorProto.FLOAT, [1, len(ROLES), "H", "W"])],
         inits,
     )
-    m = helper.make_model(g, opset_imports=[helper.make_opsetid("", 17)], producer_name="fort roleseg")
+    # IR 8 is the oldest that carries opset 17; a newer onnx package would write a version ONNX Runtime Web
+    # cannot read yet
+    m = helper.make_model(g, opset_imports=[helper.make_opsetid("", 17)], producer_name="fort roleseg", ir_version=8)
     onnx.checker.check_model(m)
     onnx.save(m, out)
 

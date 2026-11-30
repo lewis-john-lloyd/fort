@@ -62,6 +62,11 @@ With the vote, by set (before the vote to after; the vote never cost recall):
 | Development, fixtures and new styles | 96.9% to 99.5% | 88.3% to 95.0% | 89.9%, unchanged |
 | Held out, fixtures and new styles | 97.7% to 98.7% | 89.1% to 92.8% | 93.8%, unchanged |
 
+The app runs the same model and vote (`app/src/models/adapters/unetRoles.ts`, `app/src/blueprint/rolevote.ts`).
+Checked against the research code on 40 synthetic sheets: the ink matches to float rounding, the vote
+drops exactly the same walls and openings, and the exported model in ONNX Runtime Web labels every inked
+pixel as JAX does. On one WASM thread it takes about 10 s for a 1400 px sheet.
+
 On the first real sheet it removes the phantom walls made from stair runs, a raised hearth and built-ins,
 with their false openings, and keeps the garage doors, closet walls and all but one window: a window over
 a kitchen counter, whose glass the model calls fixture.

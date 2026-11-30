@@ -424,6 +424,9 @@ was when an old observation was made.
 
 ## 27. A small learned model labels ink by role before the geometric steps
 
+**Replaced in part by 28:** the role labels vote on the extracted walls and openings instead of
+filtering the ink the geometric steps see.
+
 **Decided.** Before walls and openings are extracted, a small network labels each ink pixel of a plan photo
 by what drew it: wall, opening symbol, fixture (tubs, toilets, counters, stairs, built-ins), or text and
 dimensions. The geometric steps (21) then work on wall and opening ink only. The model is trained in plain
@@ -440,3 +443,26 @@ named icons, keeps the classes few and general, and fits how the geometric steps
 synthetic to real drawings, which only reviewed real sheets (24) can give. The synthetic generator has to
 keep up with drafting styles the model has not seen, and the model's mistakes are less explainable than a
 rule's, so its output has to be shown as evidence (24): the ink it removed, and why.
+
+## 28. Role labels vote on extracted lines instead of erasing ink
+
+**Decided.** The geometric steps (21) run on all the ink. Afterwards each extracted wall and opening is
+put to a vote over the role labels (27) of the ink along it: a wall goes when each face, separately, is
+mostly fixture; an opening goes with its wall, or when nearly all the ink in its wall band is fixture.
+Text is never counted as fixture. Every drop is kept with its shares, so the review screen (24) can show
+what was removed and why, and the owner can restore it. Models trained here are pinned by hash in a
+manifest like any other (20), with the file in the owner's dev folder in Drive, named by path, and the
+repo script that trains them in place of a license; the training data is made up, so the weights hold
+nothing about a real house. The app and the research code share one implementation each of the ink
+step and the vote, checked against each other.
+
+**Why.** Erasing the ink the model calls fixture or text broke real walls: scattered pixel errors cut
+wall lines, and development wall recall fell from 98% to 86%. A vote over a whole line tolerates those
+errors, and on synthetic sheets it removed most phantom walls and false openings at no cost to recall.
+Voting each face separately keeps real walls with stairs or a counter against one side, and leaving text
+out keeps openings whose size is lettered on the wall line.
+
+**Cost.** The geometric steps still do the work of extracting phantoms, and a phantom with real wall ink
+on one face survives. Thresholds are tuned on synthetic sheets only until reviewed real sheets exist. On
+the first real sheet one real window, over a counter, is dropped because its glass is labeled fixture,
+which needs more varied synthetic windows and counters to fix.
