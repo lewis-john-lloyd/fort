@@ -191,7 +191,14 @@ Piece merge(const Piece& A, const Piece& B) {
   // only pieces that saw the layer line say where it is (where it breaks, a piece has none)
   const double wa = A.layered ? la : 0.0;
   const double wb = B.layered ? lb : 0.0;
-  const double layer = wa + wb > 0.0 ? (layer_a * wa + layer_b * wb) / (wa + wb) : 0.0;
+  // where they disagree, the longer side's line wins: a piece spanning only a window can take a glass line
+  // for the layer line, and averaging it in would move the wall's layer line off the real one
+  double layer = 0.0;
+  if (wa > 0.0 && wb > 0.0 && std::fabs(layer_a - layer_b) > 2.5) {
+    layer = wa >= wb ? layer_a : layer_b;
+  } else if (wa + wb > 0.0) {
+    layer = (layer_a * wa + layer_b * wb) / (wa + wb);
+  }
   return {c + u * smin, c + u * smax, (A.t * la + B.t * lb) / (la + lb), true, wa + wb > 0.0, layer};
 }
 
@@ -707,16 +714,54 @@ WallGraph extract_walls(const Field& ink, const std::vector<Segment>& all_segs, 
     if (!w.alive) continue;
     const double L = w.length();
     std::vector<Interval> runs;
+    std::vector<char> inked_at;  // per 1-pixel step: any ink in the band
+    // the line between the layers runs the whole wall, so it is the band of offsets around the layer that is
+    // inked over most of the length; glass is inked only where the windows are. Skip exactly that band.
+    double skip_lo = 1.0;
+    double skip_hi = 0.0;
+    if (w.layered) {
+      const double a0 = -0.2 * w.t;
+      const int na = static_cast<int>(std::floor(0.4 * w.t)) + 1;
+      std::vector<int> cover(static_cast<std::size_t>(na), 0);
+      int steps = 0;
+      for (double s = 0.0; s <= L; s += 1.0, ++steps) {
+        for (int i = 0; i < na; ++i) {
+          const Vec2 q = w.at(s, a0 + i);
+          const int x = static_cast<int>(std::lround(q.x));
+          const int y = static_cast<int>(std::lround(q.y));
+          if (ink.contains(x, y) && static_cast<double>(ink.at(x, y)) > p.ink_threshold) ++cover[static_cast<std::size_t>(i)];
+        }
+      }
+      auto full = [&](int i) { return i >= 0 && i < na && cover[static_cast<std::size_t>(i)] >= 0.6 * steps; };
+      int c = static_cast<int>(std::lround(w.layer - a0));
+      // start from the most covered offset within 2.5 of the estimated layer
+      int best = -1;
+      for (int i = c - 2; i <= c + 2; ++i) {
+        if (i >= 0 && i < na && (best < 0 || cover[static_cast<std::size_t>(i)] > cover[static_cast<std::size_t>(best)])) best = i;
+      }
+      if (best >= 0 && full(best)) {
+        int lo = best;
+        int hi = best;
+        while (full(lo - 1)) --lo;
+        while (full(hi + 1)) ++hi;
+        skip_lo = a0 + lo - 1.0;
+        skip_hi = a0 + hi + 1.0;
+      } else {
+        skip_lo = w.layer - 2.5;
+        skip_hi = w.layer + 2.5;
+      }
+    }
     double start = -1.0;
     for (double s = 0.0; s <= L; s += 1.0) {
       bool any = false;
       for (double a = -0.2 * w.t; a <= 0.2 * w.t && !any; a += 1.0) {
-        if (w.layered && std::fabs(a - w.layer) <= 2.5) continue;  // the line between the layers
+        if (a >= skip_lo && a <= skip_hi) continue;  // the line between the layers
         const Vec2 q = w.at(s, a);
         const int x = static_cast<int>(std::lround(q.x));
         const int y = static_cast<int>(std::lround(q.y));
         any = ink.contains(x, y) && static_cast<double>(ink.at(x, y)) > p.ink_threshold;
       }
+      inked_at.push_back(any ? 1 : 0);
       if (any && start < 0) start = s;
       if (!any && start >= 0) {
         runs.emplace_back(start, s);
@@ -734,6 +779,15 @@ WallGraph extract_walls(const Field& ink, const std::vector<Segment>& all_segs, 
     }
     for (const auto& [lo, hi] : merged) {
       if (hi - lo < 1.5 * w.t) continue;
+      // glass is a solid line along the window; the blurred edge of a layer line is speckle along the whole
+      // wall, which the small-gap merge above would otherwise join into one long false window
+      int on = 0;
+      int n = 0;
+      for (auto k = static_cast<std::size_t>(lo); k < static_cast<std::size_t>(hi) && k < inked_at.size(); ++k) {
+        on += inked_at[k];
+        ++n;
+      }
+      if (n > 0 && on < 0.8 * n) continue;
       const Vec2 c = w.at(0.5 * (lo + hi));
       bool inside_opening = false;
       for (const auto& f : found) {

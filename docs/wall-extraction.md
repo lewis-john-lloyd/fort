@@ -18,9 +18,9 @@ seeds 101 to 108, were not looked at while tuning.
 | Thickness within 1.5 px | 98.8% | 100% |
 | Two-layer walls: layer line within 2.5 px | 94% | 95% |
 | Junction recall / precision | 91% / 96% | 96% / 97% |
-| Opening recall / precision | 92% / 91% | 96% / 84% |
+| Opening recall / precision | 93% / 99% | 98% / 95% |
 | Opening kind right, when found | 99% | 99% |
-| With fixtures against the walls: opening recall / precision | 92% / 83% | 95% / 81% |
+| With fixtures against the walls: opening recall / precision | 93% / 91% | 97% / 91% |
 | With fixtures: junction precision | 89% | 91% |
 
 The fixtures rows are the same plans with tubs, toilets, vanities, counters, peninsulas, stairs and
@@ -43,15 +43,24 @@ faces, is fixture.
 The synthetic sheets now also vary drafting style: lettering weight, face and width, and window symbols
 (plain glass lines, three lines with a projecting sill, jamb ticks past the faces). Those styles cost the
 geometric steps on their own (development opening recall 91.6% to 86.9%; windows with sills or ticks are
-found 71% and 73% of the time, plain ones 88%).
+found 71% and 73% of the time, plain ones 88%). Most of that loss, and most false windows, came from walls
+drawn in two layers. The window step skipped a fixed 2.5 px either side of the line between the layers,
+but a blurred layer line is wider than that, and its speckled edge, joined across small gaps, read as one
+long window that hid the real ones; merging wall pieces also averaged a misplaced layer estimate into a
+good one. The step now measures the layer line: the band of offsets inked along most of the wall's length
+(glass is inked only at the windows) is skipped, whatever its width. A merged run must also be inked over
+80% of its length, and a merged piece keeps the longer piece's layer when the two disagree. Windows with
+sills are now found 86% of the time, ticks 73%, plain 94%.
+
+With the vote, by set (before the vote to after; the vote never cost recall):
 
 | Set | Wall precision | Opening precision | Opening recall |
 |---|---|---|---|
-| Development, no fixtures | unchanged | unchanged | unchanged |
-| Development, fixtures | 97.6% to 99.4% | 82.7% to 88.0% | 91.6%, unchanged |
-| Held out, fixtures | 98.5% to 99.6% | 80.5% to 83.4% | 94.7%, unchanged |
-| Development, fixtures and new styles | 96.9% to 99.4% | 79.3% to 84.8% | 86.9%, unchanged |
-| Held out, fixtures and new styles | 97.7% to 98.7% | 77.6% to 80.5% | 90.6%, unchanged |
+| Development, no fixtures | unchanged | unchanged | 93.5%, unchanged |
+| Development, fixtures | 97.6% to 99.5% | 90.8% to 96.9% | 93.5%, unchanged |
+| Held out, fixtures | 98.5% to 99.6% | 91.2% to 94.9% | 96.9%, unchanged |
+| Development, fixtures and new styles | 96.9% to 99.5% | 88.3% to 95.0% | 89.9%, unchanged |
+| Held out, fixtures and new styles | 97.7% to 98.7% | 89.1% to 92.8% | 93.8%, unchanged |
 
 On the first real sheet it removes the phantom walls made from stair runs, a raised hearth and built-ins,
 with their false openings, and keeps the garage doors, closet walls and all but one window: a window over
@@ -107,8 +116,9 @@ Known gaps there:
    gives the door's width), bifold zigzags, a slider's staggered panels, glass spanning the gap, a dashed
    garage door, or end caps on both jambs (a cased opening). A free wall end facing another wall across a
    swing or bifold door is extended to it.
-10. **Windows.** Ink between a wall's faces, along more than 1.5 of its thickness (in a two-layer wall, away
-    from the line between the layers).
+10. **Windows.** Ink between a wall's faces, along more than 1.5 of its thickness and inked over 80% of that
+    stretch. In a two-layer wall the line between the layers is skipped: the band of offsets inked along
+    most of the wall's length, measured per wall.
 11. **Junctions.** A wall end near another wall's centerline snaps to the crossing, as an L or a T that
     splits the other wall. An end with no junction, cap or opening is unsupported; a wall with no supported
     end is dropped.
