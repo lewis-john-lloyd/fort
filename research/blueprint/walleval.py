@@ -134,6 +134,17 @@ def score_image(gt, pred):
             used.add(best)
             matched += 1
             kinds[(o["kind"], po[best]["kind"])] += 1
+    # false openings, split by whether they sit on a drawn fixture (tub, counter, stair, built-in)
+    fx = gt.get("fixtures", [])
+    pad = 10.0
+    false_fixture = Counter()
+    false_other = Counter()
+    for k, q in enumerate(po):
+        if k in used:
+            continue
+        x, y = q["center"]
+        near = any(b[0] - pad <= x <= b[2] + pad and b[1] - pad <= y <= b[3] + pad for b in fx)
+        (false_fixture if near else false_other)[q["kind"]] += 1
     return {
         "wall_recall": recall,
         "wall_precision": precision,
@@ -145,6 +156,8 @@ def score_image(gt, pred):
         "openings": (matched, len(go), len(po)),
         "kinds": kinds,
         "layers": (layer_ok, layer_n),
+        "false_fixture": false_fixture,
+        "false_other": false_other,
     }
 
 
@@ -162,6 +175,8 @@ def summarize(results):
     op = sum(r["openings"][2] for r in results.values())
     kinds = sum((r["kinds"] for r in results.values()), Counter())
     right = sum(v for (g, p), v in kinds.items() if g == p)
+    ffx = sum((r["false_fixture"] for r in results.values()), Counter())
+    fot = sum((r["false_other"] for r in results.values()), Counter())
     lo = sum(r["layers"][0] for r in results.values())
     ln = sum(r["layers"][1] for r in results.values())
     t = [r["t_within_1_5"] for r in results.values() if r["t_within_1_5"] is not None]
@@ -176,6 +191,8 @@ def summarize(results):
         "opening_kind_accuracy": right / max(om, 1),
         "two_layer_walls_layer_found": lo / ln if ln else None,
         "kind_confusion": {f"{g}->{p}": v for (g, p), v in sorted(kinds.items()) if g != p},
+        "false_openings_on_fixtures": dict(sorted(ffx.items())),
+        "false_openings_elsewhere": dict(sorted(fot.items())),
     }
 
 

@@ -20,6 +20,13 @@ seeds 101 to 108, were not looked at while tuning.
 | Junction recall / precision | 91% / 96% | 96% / 97% |
 | Opening recall / precision | 92% / 91% | 96% / 84% |
 | Opening kind right, when found | 99% | 99% |
+| With fixtures against the walls: opening recall / precision | 92% / 83% | 95% / 81% |
+| With fixtures: junction precision | 89% | 91% |
+
+The fixtures rows are the same plans with tubs, toilets, vanities, counters, peninsulas, stairs and
+built-ins drawn against the walls, as real sheets have them. Of the false openings they add, most are swing
+doors read from a tub's rounded rim, a toilet bowl or a peninsula's round end, next to a wall. Most false
+openings elsewhere are windows.
 
 A wall counts as found where its centerline is covered within max(3 px, 0.35 of its thickness) and 6
 degrees; openings are part of their wall, so a wall must be bridged across its doors. A junction is found
@@ -29,6 +36,10 @@ Each photo takes about 2 s on one core, almost all of it the ridge filter.
 On real blueprint photos (no ground truth yet; checked by eye) the building's walls come out, including
 walls at 45 degrees and foundation walls drawn in two layers, with lettering and title blocks rejected.
 Known gaps there:
+
+- **Doors on a real sheet.** On the first real sheet checked against its labels, the windows all come out at
+  the right place and width, but most interior doors are missed, and tubs, toilets, stair treads and
+  built-ins are read as doors. The synthetic fixtures above reproduce the second failure, not yet the first.
 
 - **Window or slider.** Where a window's face lines break, the gap is read from its marks, and a glass line
   slightly off center reads as a slider. The planned fix is to use the opening labels the text reader already

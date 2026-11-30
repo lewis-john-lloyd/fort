@@ -5,7 +5,10 @@ sometimes with a 45 degree corner), interior walls from a recursive split of the
 openings (windows, swing doors, bifolds, sliders, cased openings, garage doors). Then it is drawn the way
 the owner's drawings are: walls as two thin face lines at their real thickness with clean L and T
 junctions and end caps at jambs, windows as lines inside the wall, doors as gaps with a leaf and swing arc,
-plus room names, sizes, notes, clutter, and dimension chains whose parts sum exactly in a plotter style
+plus room names, sizes, notes, clutter, fixtures against the walls (tubs, toilets, vanities, counters with
+sinks and burners, peninsulas, stairs, built-ins: the shapes most often mistaken for openings, drawn from
+their own random stream so a seed's walls and openings do not change), and dimension chains whose parts sum
+exactly in a plotter style
 (Hershey fonts, arrowheads, extension lines). Finally the sheet is photographed badly: perspective, curl,
 shadow, uneven light, blur, noise, JPEG.
 
@@ -110,6 +113,7 @@ class Opening:
     width: float
     hinge: int = 0  # swing: 0 hinges at the a-side jamb, 1 at the b-side
     side: int = 1  # which face the door swings toward, along the wall's normal
+    leaves: int = 0  # bifold: 2 for a single bifold, 4 for a double; 0 for other kinds
 
 
 def inset(poly, d):
@@ -528,8 +532,9 @@ def draw_openings(sh, plan):
                 4,
             )
         elif o.kind == "bifold":
-            q = o.width / 4
-            for k in range(2):
+            pairs = max(1, o.leaves // 2) if o.leaves else 2
+            q = o.width / (2 * pairs)
+            for k in range(pairs):
                 base = s0 + k * 2 * q
                 pts = [
                     w.at(base, o.side * h),
@@ -590,6 +595,182 @@ def clutter(sh, plan):
             else:
                 word = rng.choice(["CLOSET", "PANTRY", "DESK", "REFRIG", "DW", "FURN", "WH", "HEARTH", "SINK"])
                 sh.text(word, c, rng.choice([0, 0, 270]), "word")
+
+
+def opening_keepout(plan, o, margin=4 * S):
+    """Plan-space box an opening needs clear: its wall band, and where its door moves or people pass."""
+    w = plan.walls[o.wall]
+    h = w.t / 2
+    reach = {"swing": o.width, "bifold": o.width / 6 + 3 * S, "window": 0.0}.get(o.kind, 36 * S)
+    pts = [w.at(o.center + a * (o.width / 2 + margin), b * (h + reach)) for a in (-1, 1) for b in (-1, 1)]
+    pts = np.array(pts)
+    return (*pts.min(0), *pts.max(0))
+
+
+def boxes_overlap(a, b):
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+def fixtures(sh, plan, rng):
+    """Fixtures, counters, stairs and built-ins against room walls, where real drafters draw them.
+
+    These are the shapes that look most like openings: a tub's rounded rim, a toilet bowl, a peninsula's
+    round end, stair treads meeting a wall, a counter's front edge. Drawn from their own random stream so
+    the rest of the plan is unchanged. Returns the plan-space boxes, for scoring false openings near them.
+    """
+    W1, D, te, ti = plan.xs1, plan.D, plan.te, plan.ti
+    inner = np.array(plan.inner, np.float32)
+    keep = [opening_keepout(plan, o) for o in plan.openings]
+    placed = []
+
+    def half(v, lo_edge, hi_edge):
+        return te / 2 if abs(v - lo_edge) < 1 or abs(v - hi_edge) < 1 else ti / 2
+
+    def P(p):
+        return sh.P(p)
+
+    def poly(pts, closed=True):
+        q = [P(p) for p in pts]
+        for a, b in zip(q, q[1:] + (q[:1] if closed else [])):
+            sh.line(a, b)
+
+    def rounded(o, u, v, L, Dp, r, n=6):
+        """Rounded rectangle from corner o, L along u, Dp along v, corner radius r."""
+        pts = []
+        for cx, cy, a0 in ((L - r, r, -90), (L - r, Dp - r, 0), (r, Dp - r, 90), (r, r, 180)):
+            for k in range(n + 1):
+                a = math.radians(a0 + 90 * k / n)
+                pts.append(o + u * (cx + r * math.cos(a)) + v * (cy + r * math.sin(a)))
+        poly(pts)
+
+    def ellipse(c, u, a, b, n=24, arc=(0, 360)):
+        v = np.array([-u[1], u[0]])
+        pts = [c + u * a * math.cos(math.radians(t)) + v * b * math.sin(math.radians(t))
+               for t in np.linspace(arc[0], arc[1], n)]
+        poly(pts, closed=arc == (0, 360))
+
+    def word(text, p, along_u):
+        ang = sh.reading_angle(along_u) if rng.random() < 0.7 else 0.0
+        sh.text(text, P(p), ang, "word")
+
+    for name, (x0, y0, x1, y1) in plan.rooms:
+        if name == "GARAGE":
+            continue
+        hx0, hx1 = half(x0, te / 2, W1 - te / 2), half(x1, te / 2, W1 - te / 2)
+        hy0, hy1 = half(y0, te / 2, D - te / 2), half(y1, te / 2, D - te / 2)
+        rx0, rx1, ry0, ry1 = x0 + hx0, x1 - hx1, y0 + hy0, y1 - hy1
+        if rx1 - rx0 < 4 * FT or ry1 - ry0 < 4 * FT:
+            continue
+        # the four inside faces as (start corner, along u, inward v, length)
+        edges = [
+            (np.array([rx0, ry0]), np.array([1.0, 0]), np.array([0, 1.0]), rx1 - rx0),
+            (np.array([rx1, ry0]), np.array([0, 1.0]), np.array([-1.0, 0]), ry1 - ry0),
+            (np.array([rx1, ry1]), np.array([-1.0, 0]), np.array([0, -1.0]), rx1 - rx0),
+            (np.array([rx0, ry1]), np.array([0, -1.0]), np.array([1.0, 0]), ry1 - ry0),
+        ]
+
+        def spot(L, Dp, corner=False, tries=30):
+            """A place for an L x Dp footprint against one face, clear of openings and other fixtures."""
+            for _ in range(tries):
+                o, u, v, el = edges[rng.randrange(4)]
+                if el < L:
+                    continue
+                s0 = rng.choice([0.0, el - L]) if corner else round(rng.uniform(0, el - L) / S) * S
+                p0 = o + u * s0
+                pts = np.array([p0, p0 + u * L, p0 + u * L + v * Dp, p0 + v * Dp])
+                box = (*pts.min(0), *pts.max(0))
+                if any(boxes_overlap(box, k) for k in keep + placed):
+                    continue
+                if any(cv2.pointPolygonTest(inner, (float(x), float(y)), False) < 0 for x, y in pts):
+                    continue
+                placed.append(box)
+                return p0, u, v
+            return None
+
+        theme = rng.random()
+        if theme < 0.25:  # bath
+            got = spot(60 * S, 30 * S, corner=True)
+            if got:
+                o, u, v = got
+                poly([o, o + u * 60 * S, o + u * 60 * S + v * 30 * S, o + v * 30 * S])
+                if rng.random() < 0.5:
+                    rounded(o + u * 3 * S + v * 3 * S, u, v, 54 * S, 24 * S, 7 * S)
+                else:
+                    ellipse(o + u * 30 * S + v * 15 * S, u, 25 * S, 11 * S)
+            got = spot(20 * S, 28 * S)
+            if got:
+                o, u, v = got
+                poly([o, o + u * 20 * S, o + u * 20 * S + v * 8 * S, o + v * 8 * S])
+                ellipse(o + u * 10 * S + v * 17 * S, v, 9.5 * S, 7 * S)
+            L = rng.choice([30, 36, 48, 60, 72]) * S
+            got = spot(L, 21 * S)
+            if got:
+                o, u, v = got
+                poly([o, o + u * L, o + u * L + v * 21 * S, o + v * 21 * S])
+                for k in range(1 if L < 60 * S else 2):
+                    c = o + u * (L * (k + 1) / (2 if L < 60 * S else 3)) + v * 10 * S
+                    ellipse(c, u, 8 * S, 6 * S)
+        elif theme < 0.45:  # kitchen
+            L = rng.uniform(6, 14) * FT
+            got = spot(L, 25 * S, corner=True)
+            if got:
+                o, u, v = got
+                sh.line(P(o + v * 25 * S), P(o + u * L + v * 25 * S))
+                for e in (0.0, L):
+                    sh.line(P(o + u * e), P(o + u * e + v * 25 * S))
+                s1 = rng.uniform(0.1, 0.4) * L
+                for k in range(2):
+                    rounded(o + u * (s1 + k * 16 * S) + v * 4 * S, u, v, 14 * S, 16 * S, 2.5 * S, 3)
+                sr = rng.uniform(0.55, 0.8) * L
+                if sr + 30 * S < L:
+                    poly([o + u * sr, o + u * (sr + 30 * S), o + u * (sr + 30 * S) + v * 25 * S, o + u * sr + v * 25 * S])
+                    for a in (8, 22):
+                        for b in (7, 18):
+                            c = P(o + u * (sr + a * S) + v * b * S)
+                            cv2.circle(sh.img, (int(c[0]), int(c[1])), max(2, int(3.5 * S * sh.k)), 0, 1, cv2.LINE_AA)
+                if rng.random() < 0.5:
+                    word(rng.choice(["DW", "DISH WASHER"]), o + u * (s1 + 40 * S) + v * 12 * S, u)
+            if rng.random() < 0.6:  # peninsula with a round end, out from a wall
+                Lp, wp = rng.uniform(4, 7) * FT, rng.choice([25, 30, 36]) * S
+                got = spot(wp, Lp)
+                if got:
+                    o, u, v = got
+                    r = wp / 2
+                    sh.line(P(o), P(o + v * (Lp - r)))
+                    sh.line(P(o + u * wp), P(o + u * wp + v * (Lp - r)))
+                    ellipse(o + u * r + v * (Lp - r), v, r, r, 16, (-90, 90))
+            if rng.random() < 0.5:
+                got = spot(36 * S, 30 * S, corner=True)
+                if got:
+                    o, u, v = got
+                    poly([o, o + u * 36 * S, o + u * 36 * S + v * 30 * S, o + v * 30 * S])
+                    word("REFRIG", o + u * 18 * S + v * 15 * S, v)
+        elif theme < 0.6:  # stair run along a wall
+            n, tread, width = rng.randint(6, 13), rng.uniform(10, 11) * S, rng.choice([36, 40, 42]) * S
+            got = spot(n * tread, width)
+            if got:
+                o, u, v = got
+                sh.line(P(o + v * width), P(o + u * n * tread + v * width))
+                for k in range(n + 1):
+                    sh.line(P(o + u * k * tread), P(o + u * k * tread + v * width))
+                a, b = P(o + u * tread + v * width / 2), P(o + u * (n - 1) * tread + v * width / 2)
+                sh.line(a, b)
+                sh.arrow(b, b - a)
+                word(rng.choice(["UP", "DN", "DOWN"]), o + u * n * tread / 2 + v * (width / 2 + 4 * S), u)
+        elif theme < 0.8:  # built-ins
+            for _ in range(rng.randint(1, 2)):
+                kind = rng.choice(["DESK", "PANTRY", "BROOM CLOSET", "RAISED HEARTH", "SHELVES"])
+                L = rng.uniform(3, 8) * FT
+                Dp = 18 * S if kind == "RAISED HEARTH" else 24 * S
+                got = spot(L, Dp)
+                if got:
+                    o, u, v = got
+                    poly([o, o + u * L, o + u * L + v * Dp, o + v * Dp])
+                    if kind != "RAISED HEARTH":
+                        for k in range(1, rng.randint(1, 3)):
+                            sh.line(P(o + u * L * k / 3), P(o + u * L * k / 3 + v * Dp))
+                    word(kind, o + u * L / 2 + v * Dp / 2, u)
+    return placed
 
 
 def labels(sh, plan):
@@ -730,6 +911,11 @@ def make_plan(seed):
     draw_walls(sh, plan)
     draw_openings(sh, plan)
     clutter(sh, plan)
+    frng = random.Random(seed * 13 + 5)
+    for o in plan.openings:
+        if o.kind == "bifold":
+            o.leaves = 2 if o.width <= 36 * S or frng.random() < 0.25 else 4
+    plan.fixture_boxes = fixtures(sh, plan, frng)
     labels(sh, plan)
     dims = dimensions(sh, plan)
     meta = {"seed": seed, "px_per_ft": px_per_ft, "aligned": sh.aligned, "precision": plan.prec, "total_ft": total_ft}
@@ -833,6 +1019,7 @@ def geometry_truth(sh, plan, dims, to_photo):
                 "a": ph(w.at(o.center - o.width / 2)),
                 "b": ph(w.at(o.center + o.width / 2)),
                 "width_in": o.width / S,
+                "leaves": o.leaves or None,
             }
         )
     dim_out = [
@@ -847,7 +1034,12 @@ def geometry_truth(sh, plan, dims, to_photo):
         }
         for d in dims
     ]
-    return {"px_per_in_sheet": sh.k * S, "walls": walls, "junctions": uniq, "openings": openings, "dims": dim_out}
+    fixtures_px = []
+    for x0, y0, x1, y1 in getattr(plan, "fixture_boxes", []):
+        q = np.array([ph((x0, y0)), ph((x1, y0)), ph((x1, y1)), ph((x0, y1))])
+        fixtures_px.append([round(float(v), 2) for v in (*q.min(0), *q.max(0))])
+    return {"px_per_in_sheet": sh.k * S, "walls": walls, "junctions": uniq, "openings": openings, "dims": dim_out,
+            "fixtures": fixtures_px}
 
 
 def main(out, seeds):
