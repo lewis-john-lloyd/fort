@@ -114,6 +114,7 @@ class Opening:
     hinge: int = 0  # swing: 0 hinges at the a-side jamb, 1 at the b-side
     side: int = 1  # which face the door swings toward, along the wall's normal
     leaves: int = 0  # bifold: 2 for a single bifold, 4 for a double; 0 for other kinds
+    style: str = ""  # window symbol style, for scoring by style
 
 
 def inset(poly, d):
@@ -362,6 +363,9 @@ class Sheet:
         self.scale = self.cap / (cv2.getTextSize("8", self.font, 1.0, 1)[0][1])
         self.aligned = rng.random() < 0.7  # vertical text rotated (aligned) vs always horizontal (unidirectional)
         self.lw = rng.choice([1, 1, 2])  # face line weight
+        self.thick = 1  # lettering stroke weight; set from the style stream (make_plan)
+        self.stretch = 1.0  # lettering width factor
+        self.srng = None  # style stream: drafting styles that must not move anything else on the sheet
         self.ox = self.oy = 0.0
 
     def P(self, p):
@@ -383,15 +387,18 @@ class Sheet:
         cv2.fillConvexPoly(self.img, pts, 0, cv2.LINE_AA)
 
     def text_size(self, s):
-        (w, h), b = cv2.getTextSize(s, self.font, self.scale, 1)
-        return w, h + b
+        (w, h), b = cv2.getTextSize(s, self.font, self.scale, self.thick)
+        return int(round(w * self.stretch)), h + b
 
     def text(self, s, center, angle_deg, kind, truth=None):
         """Draw text centered at center with its baseline at angle (degrees, image coords, y down)."""
         w, h = self.text_size(s)
         pad = 6
-        canvas = np.full((h + 2 * pad, w + 2 * pad), 255, np.uint8)
-        cv2.putText(canvas, s, (pad, pad + h - 3), self.font, self.scale, 0, 1, cv2.LINE_AA)
+        w0 = int(round(w / self.stretch))
+        canvas = np.full((h + 2 * pad, w0 + 2 * pad), 255, np.uint8)
+        cv2.putText(canvas, s, (pad, pad + h - 3), self.font, self.scale, 0, self.thick, cv2.LINE_AA)
+        if self.stretch != 1.0:
+            canvas = cv2.resize(canvas, (w + 2 * pad, canvas.shape[0]), interpolation=cv2.INTER_AREA)
         cx, cy = canvas.shape[1] / 2, canvas.shape[0] / 2
         m = cv2.getRotationMatrix2D((cx, cy), -angle_deg, 1.0)
         m[0, 2] += center[0] - cx
@@ -502,8 +509,26 @@ def draw_openings(sh, plan):
             for s in (s0, s1):
                 sh.line(sh.P(w.at(s, -h)), sh.P(w.at(s, h)), sh.lw)
             offs = [0.0] if rng.random() < 0.5 else [-w.t / 6, w.t / 6]
-            for a in offs:
-                sh.line(sh.P(w.at(s0, a)), sh.P(w.at(s1, a)))
+            style = sh.srng.random() if sh.srng else 0.0
+            o.style = "plain" if style < 0.4 else "sill" if style < 0.75 else "ticks"
+            if style < 0.4:
+                for a in offs:
+                    sh.line(sh.P(w.at(s0, a)), sh.P(w.at(s1, a)))
+            elif style < 0.75:
+                # three glass lines and a sill projecting past the outside face, longer than the opening
+                for a in (-w.t / 4, 0.0, w.t / 4):
+                    sh.line(sh.P(w.at(s0, a)), sh.P(w.at(s1, a)))
+                out = 1 if sh.srng.random() < 0.5 else -1
+                ds = 2 * S
+                sh.line(sh.P(w.at(s0 - ds, out * (h + ds))), sh.P(w.at(s1 + ds, out * (h + ds))), sh.lw)
+                for e in (s0 - ds, s1 + ds):
+                    sh.line(sh.P(w.at(e, out * h)), sh.P(w.at(e, out * (h + ds))))
+            else:
+                # glass lines with the jamb ticks run past both faces
+                for a in offs:
+                    sh.line(sh.P(w.at(s0, a)), sh.P(w.at(s1, a)))
+                for e in (s0, s1):
+                    sh.line(sh.P(w.at(e, -h - 2 * S)), sh.P(w.at(e, h + 2 * S)))
         elif o.kind == "swing":
             hs = s0 if o.hinge == 0 else s1
             other = s1 if o.hinge == 0 else s0
@@ -745,8 +770,11 @@ def fixtures(sh, plan, rng):
                     o, u, v = got
                     poly([o, o + u * 36 * S, o + u * 36 * S + v * 30 * S, o + v * 30 * S])
                     word("REFRIG", o + u * 18 * S + v * 15 * S, v)
-        elif theme < 0.6:  # stair run along a wall
+        elif theme < 0.6:  # stair run along a wall, or wall to wall in a narrow room
             n, tread, width = rng.randint(6, 13), rng.uniform(10, 11) * S, rng.choice([36, 40, 42]) * S
+            short = min(rx1 - rx0, ry1 - ry0)
+            if short <= 54 * S and rng.random() < 0.8:
+                width = short
             got = spot(n * tread, width)
             if got:
                 o, u, v = got
@@ -912,6 +940,15 @@ def make_plan(seed):
     sh = Sheet(rng, px_per_ft)
     sh.ox = (sh.w - plan.xs1 * sh.k) / 2
     sh.oy = (sh.h - plan.D * sh.k) / 2 + 60
+    # drafting style (lettering weight and shape, window symbols) from its own stream, so a seed's layout,
+    # labels and dimensions are drawn by the same main stream as before
+    srng = random.Random(seed * 17 + 11)
+    sh.srng = srng
+    sh.font = srng.choice([cv2.FONT_HERSHEY_PLAIN, cv2.FONT_HERSHEY_SIMPLEX, cv2.FONT_HERSHEY_DUPLEX,
+                           cv2.FONT_HERSHEY_COMPLEX, cv2.FONT_HERSHEY_TRIPLEX])
+    sh.thick = srng.choice([1, 1, 2, 2, 3])
+    sh.stretch = srng.uniform(0.85, 1.3)
+    sh.scale = sh.cap / (cv2.getTextSize("8", sh.font, 1.0, sh.thick)[0][1])
     # each drawing step's new ink gets that step's role, for training a model to tell walls from the rest
     roles = np.zeros(sh.img.shape, np.uint8)
     prev = sh.img.copy()
@@ -1043,6 +1080,7 @@ def geometry_truth(sh, plan, dims, to_photo):
                 "b": ph(w.at(o.center + o.width / 2)),
                 "width_in": o.width / S,
                 "leaves": o.leaves or None,
+                "style": o.style or None,
             }
         )
     dim_out = [

@@ -121,6 +121,7 @@ def score_image(gt, pred):
     go = gt["openings"]
     po = pred.get("openings", [])
     used, matched, kinds = set(), 0, Counter()
+    styles_total, styles_found = Counter(), Counter()
     for o in go:
         width = math.dist(o["a"], o["b"])
         best, bd = None, max(12.0, 0.3 * width)
@@ -130,10 +131,14 @@ def score_image(gt, pred):
             dd = math.dist(o["center"], q["center"])
             if dd <= bd:
                 best, bd = k, dd
+        if o.get("style"):
+            styles_total[o["style"]] += 1
         if best is not None:
             used.add(best)
             matched += 1
             kinds[(o["kind"], po[best]["kind"])] += 1
+            if o.get("style"):
+                styles_found[o["style"]] += 1
     # false openings, split by whether they sit on a drawn fixture (tub, counter, stair, built-in)
     fx = gt.get("fixtures", [])
     pad = 10.0
@@ -157,6 +162,8 @@ def score_image(gt, pred):
         "kinds": kinds,
         "layers": (layer_ok, layer_n),
         "false_fixture": false_fixture,
+        "styles_total": styles_total,
+        "styles_found": styles_found,
         "false_other": false_other,
     }
 
@@ -176,6 +183,8 @@ def summarize(results):
     kinds = sum((r["kinds"] for r in results.values()), Counter())
     right = sum(v for (g, p), v in kinds.items() if g == p)
     ffx = sum((r["false_fixture"] for r in results.values()), Counter())
+    stt = sum((r["styles_total"] for r in results.values()), Counter())
+    stf = sum((r["styles_found"] for r in results.values()), Counter())
     fot = sum((r["false_other"] for r in results.values()), Counter())
     lo = sum(r["layers"][0] for r in results.values())
     ln = sum(r["layers"][1] for r in results.values())
@@ -193,6 +202,7 @@ def summarize(results):
         "kind_confusion": {f"{g}->{p}": v for (g, p), v in sorted(kinds.items()) if g != p},
         "false_openings_on_fixtures": dict(sorted(ffx.items())),
         "false_openings_elsewhere": dict(sorted(fot.items())),
+        "window_recall_by_style": {k: round(stf[k] / stt[k], 3) for k in sorted(stt)},
     }
 
 

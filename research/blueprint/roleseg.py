@@ -6,7 +6,8 @@ trained on synthetic sheets whose role maps come from the generator (synthplan.p
 the half-resolution ink image.
 
     python roleseg.py tiles OUT.npz SHEET_DIR...        cut training tiles
-    python roleseg.py train TILES.npz VAL.npz OUT.npz   train, report per-role scores
+    python roleseg.py train TILES.npz VAL.npz OUT.npz   train, report per-role scores (INIT=MODEL.npz to
+                                                        start from earlier weights, STEPS=N)
     python roleseg.py eval MODEL.npz VAL.npz            per-role scores
     python roleseg.py export MODEL.npz OUT.onnx         ONNX, for the app (model registry, decision 20)
     python roleseg.py predict MODEL.npz IMG OUT.png     colored role overlay
@@ -147,7 +148,7 @@ def train(tiles, val, out, steps=3000, batch=8, lr=2e-3, seed=0):
     d = np.load(tiles)
     X, Y = d["x"], d["y"]
     rng = np.random.default_rng(seed)
-    params = init(jax.random.PRNGKey(seed))
+    params = load(os.environ["INIT"]) if os.environ.get("INIT") else init(jax.random.PRNGKey(seed))
     sched = optax.cosine_decay_schedule(lr, steps)
     opt = optax.adam(sched)
     state = opt.init(params)
@@ -174,6 +175,8 @@ def train(tiles, val, out, steps=3000, batch=8, lr=2e-3, seed=0):
         run = 0.98 * run + 0.02 * float(l) if i else float(l)
         if i % 200 == 0 or i == steps - 1:
             print(f"step {i} loss {run:.3f} {time.time() - t0:.0f}s", flush=True)
+            # a checkpoint of the weights so far, so a stopped run still leaves a usable model
+            np.savez(out, **{k: np.asarray(v) for k, v in params.items()})
     np.savez(out, **{k: np.asarray(v) for k, v in params.items()})
     print(evaluate(out, val))
 

@@ -34,19 +34,28 @@ Most false openings elsewhere are windows.
 
 The ink-role model (decision 27) addresses the phantom walls. Erasing the ink it calls fixture or text before
 extraction made things worse (development wall recall 98% to 86%): its pixel errors break real wall lines.
-A vote does better: a wall is dropped when most of the ink on its faces is fixture or text, and an opening
-when most of the ink in its wall band is fixture (`research/blueprint/rolevote.py`).
+A vote does better (`research/blueprint/rolevote.py`). A wall is dropped when most of the ink on each face,
+separately, is fixture: a real wall with stairs or a counter against one side keeps a wall face on the
+other, and lettering written in an opening (a garage door's size) sits on the wall line, so text does not
+vote. An opening is dropped with its wall, or when over 80% of the ink inside its wall band, between the
+faces, is fixture.
+
+The synthetic sheets now also vary drafting style: lettering weight, face and width, and window symbols
+(plain glass lines, three lines with a projecting sill, jamb ticks past the faces). Those styles cost the
+geometric steps on their own (development opening recall 91.6% to 86.9%; windows with sills or ticks are
+found 71% and 73% of the time, plain ones 88%).
 
 | Set | Wall precision | Opening precision | Opening recall |
 |---|---|---|---|
-| Development, with fixtures | 97.6% to 99.4% | 82.7% to 88.4% | 91.6% to 91.0% |
-| Held out, with fixtures | 98.5% to 99.6% | 80.5% to 84.1% | 94.7% to 93.7% |
-| Without fixtures | unchanged | unchanged | down one opening per set |
+| Development, no fixtures | unchanged | unchanged | unchanged |
+| Development, fixtures | 97.6% to 99.4% | 82.7% to 88.0% | 91.6%, unchanged |
+| Held out, fixtures | 98.5% to 99.6% | 80.5% to 83.4% | 94.7%, unchanged |
+| Development, fixtures and new styles | 96.9% to 99.4% | 79.3% to 84.8% | 86.9%, unchanged |
+| Held out, fixtures and new styles | 97.7% to 98.7% | 77.6% to 80.5% | 90.6%, unchanged |
 
 On the first real sheet it removes the phantom walls made from stair runs, a raised hearth and built-ins,
-with their false openings, but also three windows and some walls that stair treads meet: real hand
-lettering and window glass drawn as three lines with a sill look unlike the synthetic ones, and the model
-calls them fixture. The synthetic lettering and window styles are the next thing to widen.
+with their false openings, and keeps the garage doors, closet walls and all but one window: a window over
+a kitchen counter, whose glass the model calls fixture.
 
 
 A wall counts as found where its centerline is covered within max(3 px, 0.35 of its thickness) and 6

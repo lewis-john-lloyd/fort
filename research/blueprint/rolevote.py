@@ -1,8 +1,9 @@
 """Drop extracted walls and openings whose ink the role model mostly calls fixture or text.
 
-Usage: python rolevote.py MODEL.npz SHEET_DIR PRED_DIR OUT_DIR [THRESH]
+Usage: python rolevote.py MODEL.npz SHEET_DIR PRED_DIR OUT_DIR [WALL_THRESH] [OPENING_THRESH]
 
-A wall goes when most of the ink on its two faces is fixture or text; an opening goes with its wall, or
+A wall goes when most of the ink on each of its two faces is fixture (lettering written in an opening,
+like a garage door's size, sits on the wall line and must not count); an opening goes with its wall, or
 when most of the ink in its wall band is fixture. A vote over a whole line tolerates the pixel errors that
 make erasing ink (roleseg.py clean) break real walls.
 Writes filtered predictions (same JSON shape) for walleval.py.
@@ -19,6 +20,7 @@ import roleseg  # noqa: E402
 
 model, sheets, preds, out = sys.argv[1:5]
 thresh = float(sys.argv[5]) if len(sys.argv) > 5 else 0.5
+op_thresh = float(sys.argv[6]) if len(sys.argv) > 6 else 0.8  # openings: only when the glass is clearly fixture
 os.makedirs(out, exist_ok=True)
 params = roleseg.load(model)
 S = roleseg.SCALE
@@ -56,11 +58,15 @@ for f in sorted(os.listdir(preds)):
         L = np.linalg.norm(b - a)
         u = (b - a) / max(L, 1e-9)
         n = np.array([-u[1], u[0]])
-        pts = [a + u * s + n * side * w["t"] / 2 for s in np.arange(0, L, 2.0) for side in (-1, 1)]
-        c = votes(roles, ink, pts)
-        tot = c[1:].sum()
-        bad = (c[3] + c[4]) / tot if tot else 0.0
-        keep.append(not (tot >= 10 and bad > thresh))
+        # each face votes on its own: a real wall with stairs or a counter against one side still has a
+        # wall face on the other, while a fixture's outline is fixture on both lines
+        drop = True
+        for side in (-1, 1):
+            c = votes(roles, ink, [a + u * s + n * side * w["t"] / 2 for s in np.arange(0, L, 2.0)])
+            tot = c[1:].sum()
+            if not (tot >= 5 and c[3] / tot > thresh):
+                drop = False
+        keep.append(not drop)
     remap = {}
     walls = []
     for i, w in enumerate(p["walls"]):
@@ -81,10 +87,10 @@ for f in sorted(os.listdir(preds)):
         u = (b - a) / max(np.linalg.norm(b - a), 1e-9)
         n = np.array([-u[1], u[0]])
         # only the wall band across the opening: labels and swings outside it do not vote
-        pts = [c + u * s + n * k for s in np.arange(-r, r + 1, 2.0) for k in np.linspace(-w["t"] / 2, w["t"] / 2, 4)]
+        pts = [c + u * s + n * k for s in np.arange(-r, r + 1, 2.0) for k in np.linspace(-0.3 * w["t"], 0.3 * w["t"], 4)]
         v = votes(roles, ink, pts)
         tot = v[1:].sum()
-        if tot >= 10 and v[3] / tot > thresh:
+        if tot >= 10 and v[3] / tot > op_thresh:
             dropped_o += 1
             continue
         ops.append({**o, "wall": remap[o["wall"]]})
