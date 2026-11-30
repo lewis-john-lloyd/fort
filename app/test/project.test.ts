@@ -58,7 +58,7 @@ describe("project.json", () => {
   it("checks an opening's kind and panel count", () => {
     const doc = fixture();
     doc.openings[0].kind = "bifold";
-    doc.openings[0].panels = 1;
+    doc.openings[0].panels = 2;
     expect(errors(doc)).toEqual([]);
     doc.openings[0].panels = 2.5;
     doc.openings[1].kind = "porthole";

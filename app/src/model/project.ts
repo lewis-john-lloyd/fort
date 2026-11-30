@@ -129,8 +129,8 @@ export interface Opening extends Element {
   wall: Id;
   kind: OpeningKind;
   /**
-   * How many panels move: a bifold's leaves (1, 2 or 4; a one-panel bifold is as wide as a swing door but
-   * draws no arc), a double door's 2, a slider's panels. Absent when unknown.
+   * How many leaves move: a bifold's leaves (2 for a single bifold, 4 for a double; a single bifold is about
+   * as wide as a swing door but draws no arc), a double door's 2, a slider's panels. Absent when unknown.
    */
   panels?: number;
   /** Distance along the wall from its `from` node to the opening's center. */

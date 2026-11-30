@@ -54,7 +54,7 @@ and its exact length in 1/64 inch, so chains sum exactly.
 - **Levels**: elevation slabs, not numbered floors, so split levels, half stories, vaults and open
   stairwells are ordinary cases.
 - **Walls**: parametric segments (centerline, thickness, height, base elevation) joined at nodes, with
-  openings (doors, windows, each with a kind and, where it matters, how many panels move: a one-panel bifold is as wide as a swing door but draws no arc) as children. Floors, ceilings and roofs hang off levels.
+  openings (doors, windows, each with a kind and, where it matters, how many leaves move: a single bifold is about as wide as a swing door but draws no arc) as children. Floors, ceilings and roofs hang off levels.
   A wall can be built of layers across its thickness, each a stack of parts bottom to top with heights that
   vary along the wall (a foundation wall whose top steps with grade, the framing against it, a pony wall on
   it).
