@@ -402,3 +402,22 @@ wrong. Events say which is which, and the inconsistency flag catches the changes
 **Cost.** Events are another thing to enter and to show on a timeline, the solver has to select each
 element's observations by date, and deciding whether a disagreement is a change or a bad observation needs
 the owner.
+
+## 26. Heights are measured from the structural floor, and the finished floor is a dated layer
+
+**Decided.** Every height in a project is stored above the level's structural floor (the slab or subfloor
+top), not above whatever covers it. The floor finish (carpet and pad, vinyl plank, tile, wood) is a layer on
+the level with a thickness, and it changes by events like any other element (25). An observation of a height
+"from the floor" (a tape reading, a photo's floor line) records which finish it stood on, by its date, and is
+converted to the structural datum with that finish's thickness and its uncertainty before it enters the
+solve.
+
+**Why.** A floor finish changes more often than anything it is measured against. A photo taken over carpet
+and a tape reading taken years later over vinyl plank measure one ledge from surfaces half an inch to an
+inch apart, and treated as the same "floor" they disagree by exactly that, which the solver would wrongly
+blame on one of them. Photos see the finish's top, at the baseboard; tapes rest on it; drawings give the
+slab. One datum makes all three comparable.
+
+**Cost.** Finish thickness is often unknown and has to be estimated (typical carpet and pad, typical
+plank), adding a small uncertainty to every floor-referenced reading, and the app has to ask what the floor
+was when an old observation was made.
