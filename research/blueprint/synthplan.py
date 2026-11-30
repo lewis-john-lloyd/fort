@@ -894,6 +894,10 @@ def dimensions(sh, plan):
     return dims
 
 
+# roles of ink on a sheet: what drew it
+ROLE_NONE, ROLE_WALL, ROLE_OPENING, ROLE_FIXTURE, ROLE_TEXT = range(5)
+
+
 def make_plan(seed):
     rng = random.Random(seed)
     # two-layer exteriors come from their own stream, so plans without them are unchanged
@@ -908,22 +912,37 @@ def make_plan(seed):
     sh = Sheet(rng, px_per_ft)
     sh.ox = (sh.w - plan.xs1 * sh.k) / 2
     sh.oy = (sh.h - plan.D * sh.k) / 2 + 60
+    # each drawing step's new ink gets that step's role, for training a model to tell walls from the rest
+    roles = np.zeros(sh.img.shape, np.uint8)
+    prev = sh.img.copy()
+
+    def mark(role):
+        nonlocal prev
+        roles[(prev.astype(np.int16) - sh.img.astype(np.int16)) > 30] = role
+        prev = sh.img.copy()
+
     draw_walls(sh, plan)
+    mark(ROLE_WALL)
     draw_openings(sh, plan)
+    mark(ROLE_OPENING)
     clutter(sh, plan)
     frng = random.Random(seed * 13 + 5)
     for o in plan.openings:
         if o.kind == "bifold":
             o.leaves = 2 if o.width <= 36 * S or frng.random() < 0.25 else 4
     plan.fixture_boxes = fixtures(sh, plan, frng)
+    mark(ROLE_FIXTURE)
     labels(sh, plan)
     dims = dimensions(sh, plan)
+    mark(ROLE_TEXT)
+    sh.roles = roles
     meta = {"seed": seed, "px_per_ft": px_per_ft, "aligned": sh.aligned, "precision": plan.prec, "total_ft": total_ft}
     return sh, plan, dims, meta
 
 
-def photograph(sh, rng):
-    """Put the sheet in a bad photo; return the image and a function mapping sheet points into it."""
+def photograph(sh, rng, roles=None):
+    """Put the sheet in a bad photo; return the image, a function mapping sheet points into it, and the
+    sheet's role map warped the same way (None when not asked for)."""
     H, Wd = 3072, 4080
     paper = np.array([215, 225, 232], np.float32)  # warm paper, BGR
     ink = np.array([150, 95, 60], np.float32) * rng.uniform(0.8, 1.15)  # faded blue ink, BGR
@@ -949,6 +968,10 @@ def photograph(sh, rng):
     yy, xx = np.mgrid[0:H, 0:Wd].astype(np.float32)
     mapy = yy + amp * np.sin(np.pi * xx / Wd) * (xx / Wd) ** 2
     photo = cv2.remap(photo, xx, mapy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    role_photo = None
+    if roles is not None:
+        role_photo = cv2.warpPerspective(roles, M, (Wd, H), flags=cv2.INTER_NEAREST)
+        role_photo = cv2.remap(role_photo, xx, mapy, cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT)
     gx = np.linspace(rng.uniform(0.85, 1.0), rng.uniform(0.85, 1.05), Wd, dtype=np.float32)
     light = np.tile(gx, (H, 1))
     if rng.random() < 0.7:
@@ -971,7 +994,7 @@ def photograph(sh, rng):
         q[1] -= amp * math.sin(math.pi * q[0] / Wd) * (q[0] / Wd) ** 2
         return q
 
-    return photo, to_photo
+    return photo, to_photo, role_photo
 
 
 def geometry_truth(sh, plan, dims, to_photo):
@@ -1042,14 +1065,16 @@ def geometry_truth(sh, plan, dims, to_photo):
             "fixtures": fixtures_px}
 
 
-def main(out, seeds):
+def main(out, seeds, roles=False):
     os.makedirs(out, exist_ok=True)
     gt, geo = {}, {}
     for seed in seeds:
         sh, plan, dims, meta = make_plan(seed)
-        photo, to_photo = photograph(sh, random.Random(seed * 7919))
+        photo, to_photo, role_photo = photograph(sh, random.Random(seed * 7919), sh.roles if roles else None)
         name = f"synth_{seed:03d}.jpg"
         cv2.imwrite(f"{out}/{name}", photo)
+        if roles:
+            cv2.imwrite(f"{out}/synth_{seed:03d}_roles.png", role_photo)
         labels_ = []
         for lab in sh.labels:
             p = to_photo(np.array([lab["x"], lab["y"]]))
@@ -1064,4 +1089,7 @@ def main(out, seeds):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], [int(s) for s in sys.argv[2:]] or list(range(1, 9)))
+    args = sys.argv[1:]
+    want_roles = "--roles" in args
+    args = [a for a in args if a != "--roles"]
+    main(args[0], [int(s) for s in args[1:]] or list(range(1, 9)), roles=want_roles)

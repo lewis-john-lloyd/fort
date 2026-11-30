@@ -12,6 +12,10 @@ Tools behind [docs/blueprint-reading.md](../../docs/blueprint-reading.md).
   binaries. `python synthplan.py OUT_DIR [seed ...]`.
 - `planeval.py` runs the plan solve (`fort_plan`) on the extracted walls with the plans' dimensions, and
   scores node positions in inches ([docs/plan-solve.md](../../docs/plan-solve.md)).
+- `roleseg.py` trains a small network to label each ink pixel by role (wall, opening symbol, fixture,
+  text), from the role maps `synthplan.py --roles` writes, and exports it to ONNX for the app;
+  `train_roleseg.sh` runs the whole thing, on a GPU when there is one
+  ([docs/development.md](../../docs/development.md)).
 - `walleval.py` scores extracted walls, junctions and openings against `walls.json`
   ([docs/wall-extraction.md](../../docs/wall-extraction.md)), and splits false openings into those on a
   drawn fixture and the rest.

@@ -62,6 +62,22 @@ To run them by hand:
 .venv/bin/python -m pytest -q
 ```
 
+## Training on a GPU
+
+Models the app runs (the ink-role model, `research/blueprint/roleseg.py`) train in plain JAX, which uses a
+GPU when it finds one. On Windows with an NVIDIA card, train inside WSL2: JAX has no native Windows GPU
+build, and in WSL2 it uses the card through the ordinary Windows NVIDIA driver, with no Linux driver.
+
+1. In PowerShell: `wsl --install -d Ubuntu`, then keep the Windows NVIDIA driver current.
+2. In Ubuntu: `python3 -m venv ~/fort-train && . ~/fort-train/bin/activate`, then
+   `pip install "jax[cuda12]" optax opencv-python-headless onnx`. Stay on CUDA 12: older cards (Pascal,
+   Volta) are not supported by CUDA 13.
+3. Check: `python -c "import jax; print(jax.devices())"` lists a CUDA device.
+4. From a clone of the repo: `research/blueprint/train_roleseg.sh ~/fort-runs/NAME`. It generates the
+   synthetic sheets, trains, prints per-role scores, exports ONNX and its SHA-256, all under the run folder.
+5. Upload the ONNX file to `fort_dev/models` in Drive and put its hash in the model's manifest
+   (decision 20). The run folder and the weights never go in the repo.
+
 ## Releases
 
 Ordinary commits leave the version alone. A release is a tag the owner creates; hosting deploys only tags.
