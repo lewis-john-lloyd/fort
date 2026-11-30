@@ -32,6 +32,23 @@ but also lost real doors hinged beside a corner, whose leaf runs along the next 
 belongs at the wall step: a short pair closed at both ends and joined to nothing is a fixture, not a wall.
 Most false openings elsewhere are windows.
 
+The ink-role model (decision 27) addresses the phantom walls. Erasing the ink it calls fixture or text before
+extraction made things worse (development wall recall 98% to 86%): its pixel errors break real wall lines.
+A vote does better: a wall is dropped when most of the ink on its faces is fixture or text, and an opening
+when most of the ink in its wall band is fixture (`research/blueprint/rolevote.py`).
+
+| Set | Wall precision | Opening precision | Opening recall |
+|---|---|---|---|
+| Development, with fixtures | 97.6% to 99.4% | 82.7% to 88.4% | 91.6% to 91.0% |
+| Held out, with fixtures | 98.5% to 99.6% | 80.5% to 84.1% | 94.7% to 93.7% |
+| Without fixtures | unchanged | unchanged | down one opening per set |
+
+On the first real sheet it removes the phantom walls made from stair runs, a raised hearth and built-ins,
+with their false openings, but also three windows and some walls that stair treads meet: real hand
+lettering and window glass drawn as three lines with a sill look unlike the synthetic ones, and the model
+calls them fixture. The synthetic lettering and window styles are the next thing to widen.
+
+
 A wall counts as found where its centerline is covered within max(3 px, 0.35 of its thickness) and 6
 degrees; openings are part of their wall, so a wall must be bridged across its doors. A junction is found
 when a node joining two or more walls is within 8 px. An opening matches within max(12 px, 0.3 of its width).

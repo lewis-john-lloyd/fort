@@ -1,0 +1,93 @@
+"""Drop extracted walls and openings whose ink the role model mostly calls fixture or text.
+
+Usage: python rolevote.py MODEL.npz SHEET_DIR PRED_DIR OUT_DIR [THRESH]
+
+A wall goes when most of the ink on its two faces is fixture or text; an opening goes with its wall, or
+when most of the ink in its wall band is fixture. A vote over a whole line tolerates the pixel errors that
+make erasing ink (roleseg.py clean) break real walls.
+Writes filtered predictions (same JSON shape) for walleval.py.
+"""
+import json
+import os
+import sys
+
+import cv2
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import roleseg  # noqa: E402
+
+model, sheets, preds, out = sys.argv[1:5]
+thresh = float(sys.argv[5]) if len(sys.argv) > 5 else 0.5
+os.makedirs(out, exist_ok=True)
+params = roleseg.load(model)
+S = roleseg.SCALE
+
+
+def votes(roles, ink, pts):
+    """Role counts over inked samples (half-res lookup)."""
+    c = np.zeros(5)
+    for x, y in pts:
+        u, v = int(round(x * S)), int(round(y * S))
+        best = None
+        for dv in (-1, 0, 1):
+            for du in (-1, 0, 1):
+                uu, vv = u + du, v + dv
+                if 0 <= vv < ink.shape[0] and 0 <= uu < ink.shape[1] and ink[vv, uu] > 0.2:
+                    if best is None or ink[vv, uu] > best[0]:
+                        best = (ink[vv, uu], roles[vv, uu])
+        if best:
+            c[best[1]] += 1
+    return c
+
+
+dropped_w = dropped_o = 0
+for f in sorted(os.listdir(preds)):
+    if not f.endswith(".json"):
+        continue
+    p = json.load(open(os.path.join(preds, f)))
+    gray = cv2.imread(os.path.join(sheets, f.replace(".json", ".pgm")), cv2.IMREAD_GRAYSCALE)
+    ink = roleseg.ink_image(gray)
+    roles = roleseg.predict_ink(params, ink).argmax(0)
+    N = np.array(p["nodes"])
+    keep = []
+    for i, w in enumerate(p["walls"]):
+        a, b = N[w["a"]], N[w["b"]]
+        L = np.linalg.norm(b - a)
+        u = (b - a) / max(L, 1e-9)
+        n = np.array([-u[1], u[0]])
+        pts = [a + u * s + n * side * w["t"] / 2 for s in np.arange(0, L, 2.0) for side in (-1, 1)]
+        c = votes(roles, ink, pts)
+        tot = c[1:].sum()
+        bad = (c[3] + c[4]) / tot if tot else 0.0
+        keep.append(not (tot >= 10 and bad > thresh))
+    remap = {}
+    walls = []
+    for i, w in enumerate(p["walls"]):
+        if keep[i]:
+            remap[i] = len(walls)
+            walls.append(w)
+        else:
+            dropped_w += 1
+    ops = []
+    for o in p["openings"]:
+        if o["wall"] not in remap:
+            dropped_o += 1
+            continue
+        c = np.array(o["center"])
+        r = max(o.get("width", 20.0) / 2, 6.0)
+        w = walls[remap[o["wall"]]]
+        a, b = N[w["a"]], N[w["b"]]
+        u = (b - a) / max(np.linalg.norm(b - a), 1e-9)
+        n = np.array([-u[1], u[0]])
+        # only the wall band across the opening: labels and swings outside it do not vote
+        pts = [c + u * s + n * k for s in np.arange(-r, r + 1, 2.0) for k in np.linspace(-w["t"] / 2, w["t"] / 2, 4)]
+        v = votes(roles, ink, pts)
+        tot = v[1:].sum()
+        if tot >= 10 and v[3] / tot > thresh:
+            dropped_o += 1
+            continue
+        ops.append({**o, "wall": remap[o["wall"]]})
+    p["walls"], p["openings"] = walls, ops
+    json.dump(p, open(os.path.join(out, f), "w"))
+print("dropped walls", dropped_w, "openings", dropped_o)
