@@ -55,6 +55,19 @@ describe("project.json", () => {
     ]);
   });
 
+  it("checks an opening's kind and panel count", () => {
+    const doc = fixture();
+    doc.openings[0].kind = "bifold";
+    doc.openings[0].panels = 1;
+    expect(errors(doc)).toEqual([]);
+    doc.openings[0].panels = 2.5;
+    doc.openings[1].kind = "porthole";
+    expect(errors(doc)).toEqual([
+      "opening o-door: panels must be a whole number from 1 to 8",
+      "opening o-window: unknown kind",
+    ]);
+  });
+
   it("brings a version 1 project up to date: its walls are one layer", () => {
     const doc = fixture();
     doc.version = 1;

@@ -122,9 +122,17 @@ export function heightAt(profile: Profile, along: number): number {
   return last.height;
 }
 
+export const OPENING_KINDS = ["window", "door", "patio door", "bifold", "garage door", "opening"] as const;
+export type OpeningKind = (typeof OPENING_KINDS)[number];
+
 export interface Opening extends Element {
   wall: Id;
-  kind: "window" | "door" | "patio door" | "bifold" | "garage door" | "opening";
+  kind: OpeningKind;
+  /**
+   * How many panels move: a bifold's leaves (1, 2 or 4; a one-panel bifold is as wide as a swing door but
+   * draws no arc), a double door's 2, a slider's panels. Absent when unknown.
+   */
+  panels?: number;
   /** Distance along the wall from its `from` node to the opening's center. */
   along: number;
   width: number;
@@ -385,6 +393,11 @@ export function validate(doc: Record<string, unknown>): string[] {
     element(`opening ${o.id}`, o);
     ref(`opening ${o.id}`, "walls", o.wall);
     finite(`opening ${o.id}`, o.along, o.width, o.height, o.sill);
+    if (!(OPENING_KINDS as readonly unknown[]).includes(o.kind)) errors.push(`opening ${o.id}: unknown kind`);
+    const n: unknown = o.panels;
+    if (n !== undefined && !(typeof n === "number" && Number.isInteger(n) && n >= 1 && n <= 8)) {
+      errors.push(`opening ${o.id}: panels must be a whole number from 1 to 8`);
+    }
   });
   items("devices").forEach((d) => {
     element(`device ${d.id}`, d);
