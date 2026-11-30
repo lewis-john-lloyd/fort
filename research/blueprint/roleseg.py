@@ -10,6 +10,7 @@ the half-resolution ink image.
     python roleseg.py eval MODEL.npz VAL.npz            per-role scores
     python roleseg.py export MODEL.npz OUT.onnx         ONNX, for the app (model registry, decision 20)
     python roleseg.py predict MODEL.npz IMG OUT.png     colored role overlay
+    python roleseg.py clean MODEL.npz IMG OUT.pgm ...   photo with fixture and text ink removed
 
 Plain JAX (CPU or GPU, whichever jax finds), NCHW layout throughout so the ONNX export is one node per
 operation with the weights as they are.
@@ -267,6 +268,21 @@ def export(model, out):
 COLORS = np.array([[0, 0, 0], [80, 80, 80], [0, 0, 255], [0, 170, 0], [255, 120, 0]], np.uint8)
 
 
+def clean(model, img, out, drop=(3, 4)):
+    """Write a grayscale copy of the photo with ink the model calls fixture or text painted over as paper,
+    for the wall step to read. Pixels are judged at half size and the mask grown by a pixel at full size."""
+    gray = cv2.imread(img, cv2.IMREAD_GRAYSCALE)
+    ink = ink_image(gray)
+    p = predict_ink(load(model), ink).argmax(0)
+    m = np.isin(p, drop) & (ink > 0.1)
+    m = cv2.resize(m.astype(np.uint8), (gray.shape[1], gray.shape[0]), interpolation=cv2.INTER_NEAREST)
+    m = cv2.dilate(m, np.ones((3, 3), np.uint8)) > 0
+    paper = cv2.dilate(gray, np.ones((15, 15), np.uint8))
+    outimg = gray.copy()
+    outimg[m] = paper[m]
+    cv2.imwrite(out, outimg)
+
+
 def predict(model, img, out):
     gray = cv2.imread(img, cv2.IMREAD_GRAYSCALE)
     ink = ink_image(gray)
@@ -292,3 +308,6 @@ if __name__ == "__main__":
         export(args[0], args[1])
     elif cmd == "predict":
         predict(args[0], args[1], args[2])
+    elif cmd == "clean":
+        for i in range(1, len(args) - 1, 2):
+            clean(args[0], args[i], args[i + 1])

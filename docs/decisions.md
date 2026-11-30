@@ -421,3 +421,22 @@ slab. One datum makes all three comparable.
 **Cost.** Finish thickness is often unknown and has to be estimated (typical carpet and pad, typical
 plank), adding a small uncertainty to every floor-referenced reading, and the app has to ask what the floor
 was when an old observation was made.
+
+## 27. A small learned model labels ink by role before the geometric steps
+
+**Decided.** Before walls and openings are extracted, a small network labels each ink pixel of a plan photo
+by what drew it: wall, opening symbol, fixture (tubs, toilets, counters, stairs, built-ins), or text and
+dimensions. The geometric steps (21) then work on wall and opening ink only. The model is trained in plain
+JAX on synthetic sheets, whose generator knows the role of every line it draws, so labels cost nothing; it
+ships as ONNX through the model registry (20), and trains on CPU or, much faster, on a local NVIDIA GPU.
+
+**Why.** Line geometry cannot tell a toilet tank's outline from a short closet wall: both are two parallel
+lines a wall's thickness apart, empty between, joined to a real wall at one end (measured on synthetic
+sheets). Telling them apart needs the shapes around them, which is what a convolutional network sees. Rules
+added one fixture at a time would chase drafting styles forever. Labeling roles, rather than detecting
+named icons, keeps the classes few and general, and fits how the geometric steps use the answer.
+
+**Cost.** A learned step needs a training pipeline, pinned weights and a check that it transfers from
+synthetic to real drawings, which only reviewed real sheets (24) can give. The synthetic generator has to
+keep up with drafting styles the model has not seen, and the model's mistakes are less explainable than a
+rule's, so its output has to be shown as evidence (24): the ink it removed, and why.
