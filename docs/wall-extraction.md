@@ -77,7 +77,7 @@ degrees; openings are part of their wall, so a wall must be bridged across its d
 when a node joining two or more walls is within 8 px. An opening matches within max(12 px, 0.3 of its width).
 Each photo takes about 2 s on one core, almost all of it the ridge filter.
 
-On real blueprint photos (no ground truth yet; checked by eye) the building's walls come out, including
+On real blueprint photos (checked by eye until their reviews are done; see `docs/sheet-review.md`) the building's walls come out, including
 walls at 45 degrees and foundation walls drawn in two layers, with lettering and title blocks rejected.
 Known gaps there:
 

@@ -6,7 +6,8 @@ A wall goes when most of the ink on each of its two faces is fixture (lettering 
 like a garage door's size, sits on the wall line and must not count); an opening goes with its wall, or
 when most of the ink in its wall band is fixture. A vote over a whole line tolerates the pixel errors that
 make erasing ink (roleseg.py clean) break real walls.
-Writes filtered predictions (same JSON shape) for walleval.py.
+Writes filtered predictions (same JSON shape) for walleval.py, and beside each NAME.vote.json listing what
+was dropped and why, in the shape the app's review screen reads (app/src/blueprint/rolevote.ts).
 """
 import json
 import os
@@ -45,7 +46,7 @@ def votes(roles, ink, pts):
 
 dropped_w = dropped_o = 0
 for f in sorted(os.listdir(preds)):
-    if not f.endswith(".json"):
+    if not f.endswith(".json") or f.endswith(".vote.json"):
         continue
     p = json.load(open(os.path.join(preds, f)))
     gray = cv2.imread(os.path.join(sheets, f.replace(".json", ".pgm")), cv2.IMREAD_GRAYSCALE)
@@ -53,6 +54,7 @@ for f in sorted(os.listdir(preds)):
     roles = roleseg.predict_ink(params, ink).argmax(0)
     N = np.array(p["nodes"])
     keep = []
+    drops = []
     for i, w in enumerate(p["walls"]):
         a, b = N[w["a"]], N[w["b"]]
         L = np.linalg.norm(b - a)
@@ -61,12 +63,16 @@ for f in sorted(os.listdir(preds)):
         # each face votes on its own: a real wall with stairs or a counter against one side still has a
         # wall face on the other, while a fixture's outline is fixture on both lines
         drop = True
+        shares = []
         for side in (-1, 1):
             c = votes(roles, ink, [a + u * s + n * side * w["t"] / 2 for s in np.arange(0, L, 2.0)])
             tot = c[1:].sum()
+            shares.append(round(float(c[3] / tot), 3) if tot else 0.0)
             if not (tot >= 5 and c[3] / tot > thresh):
                 drop = False
         keep.append(not drop)
+        if drop:
+            drops.append({"kind": "wall", "index": i, "fixtureShare": shares})
     remap = {}
     walls = []
     for i, w in enumerate(p["walls"]):
@@ -76,9 +82,10 @@ for f in sorted(os.listdir(preds)):
         else:
             dropped_w += 1
     ops = []
-    for o in p["openings"]:
+    for oi, o in enumerate(p["openings"]):
         if o["wall"] not in remap:
             dropped_o += 1
+            drops.append({"kind": "opening", "index": oi, "reason": "wall dropped", "wall": o["wall"]})
             continue
         c = np.array(o["center"])
         r = max(o.get("width", 20.0) / 2, 6.0)
@@ -92,8 +99,10 @@ for f in sorted(os.listdir(preds)):
         tot = v[1:].sum()
         if tot >= 10 and v[3] / tot > op_thresh:
             dropped_o += 1
+            drops.append({"kind": "opening", "index": oi, "reason": "fixture in band", "fixtureShare": round(float(v[3] / tot), 3)})
             continue
         ops.append({**o, "wall": remap[o["wall"]]})
     p["walls"], p["openings"] = walls, ops
     json.dump(p, open(os.path.join(out, f), "w"))
+    json.dump({"dropped": drops}, open(os.path.join(out, f.replace(".json", ".vote.json")), "w"))
 print("dropped walls", dropped_w, "openings", dropped_o)

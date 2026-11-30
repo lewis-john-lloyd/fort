@@ -1,4 +1,5 @@
 import { probe, tierFor, type Capabilities } from "./platform/capabilities";
+import { mountReview } from "./review/view";
 
 /** Show the probe's result. Text only, through textContent: the page never writes HTML from data. */
 function show(c: Capabilities): void {
@@ -24,7 +25,19 @@ function show(c: Capabilities): void {
   }
 }
 
-probe().then(show, (error: unknown) => {
-  const status = document.getElementById("status");
-  if (status) status.textContent = `The GPU probe failed: ${String(error)}`;
-});
+/** One page, two views: the machine check, and the plan sheet review at #review. */
+function route(): void {
+  const main = document.querySelector("main");
+  if (location.hash === "#review" && main) {
+    main.classList.add("wide");
+    mountReview(main);
+    return;
+  }
+  probe().then(show, (error: unknown) => {
+    const status = document.getElementById("status");
+    if (status) status.textContent = `The GPU probe failed: ${String(error)}`;
+  });
+}
+
+window.addEventListener("hashchange", () => location.reload());
+route();

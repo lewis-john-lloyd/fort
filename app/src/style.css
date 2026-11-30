@@ -15,3 +15,124 @@ dl {
 dt {
   font-weight: 600;
 }
+main.wide {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+.review {
+  display: grid;
+  grid-template-columns: 1fr 24rem;
+  height: 100vh;
+}
+.review-canvas {
+  width: 100%;
+  height: 100vh;
+  background: #808080;
+  cursor: grab;
+  outline: none;
+}
+.review-canvas.adding {
+  cursor: crosshair;
+}
+.review-panel {
+  overflow-y: auto;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  font-size: 0.9rem;
+}
+.review-panel h1 {
+  font-size: 1.2rem;
+  margin: 0;
+}
+.review-panel h2 {
+  font-size: 1rem;
+  margin: 0.4rem 0;
+}
+.review-panel label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+.review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.review-help,
+.review-message {
+  margin: 0;
+}
+.review-message:empty {
+  display: none;
+}
+.review-canvas line {
+  fill: none;
+  stroke-linecap: butt;
+  opacity: 0.3;
+}
+.review-canvas line.hit {
+  stroke: transparent;
+  opacity: 1;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+.review-canvas line.opening {
+  opacity: 0.45;
+}
+.review-canvas .unreviewed,
+.review-legend .unreviewed::before {
+  stroke: #1f6fd6;
+  background: #1f6fd6;
+}
+.review-canvas .confirmed,
+.review-legend .confirmed::before {
+  stroke: #1d9a4b;
+  background: #1d9a4b;
+}
+.review-canvas .rejected,
+.review-legend .rejected::before {
+  stroke: #d23c3c;
+  background: #d23c3c;
+}
+.review-canvas .rejected {
+  stroke-dasharray: 6 6;
+  opacity: 0.35;
+}
+.review-canvas .dropped,
+.review-legend .dropped::before {
+  stroke: #e08a00;
+  background: #e08a00;
+}
+.review-canvas .dropped {
+  stroke-dasharray: 10 6;
+}
+.review-canvas .added,
+.review-legend .added::before {
+  stroke: #8a3fd1;
+  background: #8a3fd1;
+}
+.review-canvas line.selected {
+  opacity: 0.45;
+}
+.review-canvas line.halo {
+  stroke: #ffd400;
+  opacity: 0.6;
+}
+.review-canvas .pending {
+  fill: #ffd400;
+}
+.review-legend {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.review-legend li::before {
+  content: "";
+  display: inline-block;
+  width: 1.2rem;
+  height: 0.5rem;
+  margin-right: 0.5rem;
+}
