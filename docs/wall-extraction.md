@@ -25,8 +25,12 @@ seeds 101 to 108, were not looked at while tuning.
 
 The fixtures rows are the same plans with tubs, toilets, vanities, counters, peninsulas, stairs and
 built-ins drawn against the walls, as real sheets have them. Of the false openings they add, most are swing
-doors read from a tub's rounded rim, a toilet bowl or a peninsula's round end, next to a wall. Most false
-openings elsewhere are windows.
+openings sit on phantom walls: two fixture lines a wall's thickness apart (a toilet tank's front edge and
+the room wall, a tub's edge, a stair stringer), read as a wall, with the bowl, rim or stair arrow inside it
+then read as a window or door. Requiring a door's leaf line to stop at its arc removed some false swings
+but also lost real doors hinged beside a corner, whose leaf runs along the next wall; it was dropped. The fix
+belongs at the wall step: a short pair closed at both ends and joined to nothing is a fixture, not a wall.
+Most false openings elsewhere are windows.
 
 A wall counts as found where its centerline is covered within max(3 px, 0.35 of its thickness) and 6
 degrees; openings are part of their wall, so a wall must be bridged across its doors. A junction is found
