@@ -90,4 +90,5 @@ Then studs and runs, tape-measurement entry beyond the blueprint, and the photor
 ## Open questions
 
 - Sign-in under cross-origin isolation (decision 12).
-- Hosting for the static files: it must set the COOP and COEP headers.
+- Hosting for the static files: it must set the COOP and COEP headers. Until one is chosen, releases are
+  installed and served on the owner's computer (decision 29).

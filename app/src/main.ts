@@ -37,6 +37,23 @@ function route(): void {
     const status = document.getElementById("status");
     if (status) status.textContent = `The GPU probe failed: ${String(error)}`;
   });
+  showRelease();
+}
+
+/** Which release this is: an installed release carries release.json; anything else is a development build. */
+function showRelease(): void {
+  const el = document.getElementById("release");
+  if (!el) return;
+  fetch("/release.json", { cache: "no-cache" })
+    .then((r) => (r.ok ? (r.json() as Promise<{ tag: string; commit: string }>) : null))
+    .then(
+      (rel) => {
+        el.textContent = rel ? `Release ${rel.tag} (${rel.commit.slice(0, 12)})` : "Development build, not a release";
+      },
+      () => {
+        el.textContent = "Development build, not a release";
+      },
+    );
 }
 
 window.addEventListener("hashchange", () => location.reload());

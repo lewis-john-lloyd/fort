@@ -44,8 +44,8 @@ rest get theirs when the code that needs them lands:
 
 ## Repo controls
 
-- Only the owner creates release tags, and hosting deploys only a tag, so nothing reaches the live app
-  without the owner reviewing the diff (`/compare/<old tag>...<new tag>`). A tag ruleset on GitHub
+- Only the owner creates release tags, and only a tag is installed (`tools/local.mjs`, decision 29; a host
+  later), so nothing reaches the running app without the owner reviewing the diff (`/compare/<old tag>...<new tag>`). A tag ruleset on GitHub
   (Settings, Rules, Rulesets: target tags matching `v*`, restrict creations, updates and deletions, with
   only the repository admin role allowed to bypass) makes that a control rather than a convention. Rulesets
   are available on public repos on GitHub's free plan, which is one reason this repo is public.

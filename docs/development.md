@@ -83,6 +83,24 @@ build, and in WSL2 it uses the card through the ordinary Windows NVIDIA driver, 
 
 ## Releases
 
-Ordinary commits leave the version alone. A release is a tag the owner creates; hosting deploys only tags.
+Ordinary commits leave the version alone. A release is a tag the owner creates; only a tag reaches the
+running app. When work is ready, one release commit sets the version in `app/package.json` (and its
+lockfile), and the owner tags that commit `v` plus the version and pushes the tag.
+
+Until the app is hosted (decision 29), a release is installed and run on the owner's computer, from a
+checkout of the tag:
+
+```
+git fetch --tags && git checkout v0.1.0
+node tools/local.mjs              # dry run: checks, CI's verdict, build; installs nothing
+node tools/local.mjs --apply      # installs it and puts it in use
+node tools/local.mjs serve        # http://localhost:5310/, this computer only
+node tools/local.mjs list         # installed releases; * marks the one in use
+node tools/local.mjs use v0.0.9   # roll back to an installed release
+```
+
+Releases are installed per user, outside the repo (`$FORT_HOME`; by default under `%LOCALAPPDATA%` on
+Windows, `~/Library/Application Support` on a Mac). The app's home page shows the release it is. CI runs
+the tool's tests on made-up releases.
 Versions are semantic before 1.0: minor for anything new to use, patch for fixes, hardening, tooling and
 docs. A change to the `project.json` schema needs a migration in the same release.

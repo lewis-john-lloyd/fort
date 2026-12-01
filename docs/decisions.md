@@ -466,3 +466,24 @@ out keeps openings whose size is lettered on the wall line.
 on one face survives. Thresholds are tuned on synthetic sheets only until reviewed real sheets exist. On
 the first real sheet one real window, over a counter, is dropped because its glass is labeled fixture,
 which needs more varied synthetic windows and counters to fix.
+
+## 29. Releases run on the owner's computer until the app is hosted
+
+**Decided.** For now the app is not hosted. `tools/local.mjs` installs a release on the owner's computer:
+from a checkout of a release tag, it checks that the tag is on GitHub at the same commit and matches the
+app's version, asks CI for its verdict, installs the packages from the lockfile, runs the checks, builds,
+and copies the build into a per-user folder outside the repo. It serves the release in use on the
+computer's loopback address only, with the headers the build carries (generated from `headers.ts`, the
+same file a host's configuration will come from). It is a dry run unless asked to install, keeps the last
+few releases so rolling back is one command, and never tags. Like household's release tool, it runs with
+the owner's own access, so nothing in CI can publish.
+
+**Why.** The owner wants to look at hosting (Firebase Hosting is the leading candidate: it can set the
+isolation headers, it is free at this scale, and its Google project would also hold the Drive sign-in
+client) before choosing one. Running locally needs no account, keeps the rule that only a tag the owner
+made reaches the running app, and gives a fixed origin (`http://localhost:5310`) for the sign-in client
+to name.
+
+**Cost.** Each computer installs releases itself, from a checkout and with Node; the other computers and a
+phone can't open the app. Moving to a host later adds a deploy step to the same tool, a sign-in origin, and
+a decision of its own.

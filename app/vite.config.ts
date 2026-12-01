@@ -2,6 +2,16 @@ import { defineConfig } from "vitest/config";
 import { DEV_HEADERS, PRODUCTION_HEADERS } from "./src/platform/headers.ts";
 
 export default defineConfig({
+  plugins: [
+    {
+      // the build carries the headers it must be served with, for whatever serves it (tools/local.mjs, a host)
+      name: "fort-headers",
+      apply: "build",
+      generateBundle() {
+        this.emitFile({ type: "asset", fileName: "fort-headers.json", source: JSON.stringify(PRODUCTION_HEADERS, null, 1) + "\n" });
+      },
+    },
+  ],
   server: { headers: { ...DEV_HEADERS }, hmr: { overlay: false } },
   preview: { headers: { ...PRODUCTION_HEADERS } },
   build: { target: "es2023", sourcemap: true },
