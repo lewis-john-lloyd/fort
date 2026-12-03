@@ -8,6 +8,8 @@ __pycache__/
 # App build output and dependencies
 node_modules/
 dist/
+# the reader compiled to WASM, copied in by tools/wasm.mjs
+app/public/native/
 build/
 *.tsbuildinfo
 

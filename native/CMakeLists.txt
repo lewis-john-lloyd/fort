@@ -35,6 +35,7 @@ add_library(fort_core
   src/image.cpp
   src/lm.cpp
   src/plan.cpp
+  src/read.cpp
   src/ridges.cpp
   src/robust.cpp
   src/segments.cpp
@@ -51,6 +52,17 @@ if(NOT EMSCRIPTEN)
   target_link_libraries(fort_walls PRIVATE fort_core fort_warnings)
   add_executable(fort_plan tools/fort_plan.cpp)
   target_link_libraries(fort_plan PRIVATE fort_core fort_warnings)
+endif()
+
+if(EMSCRIPTEN)
+  # The module the app loads in a worker: an ES module factory plus its .wasm, both copied into the app.
+  add_executable(fort_wasm wasm/fort_wasm.cpp)
+  target_link_libraries(fort_wasm PRIVATE fort_core fort_warnings)
+  set_target_properties(fort_wasm PROPERTIES SUFFIX ".mjs")
+  target_link_options(fort_wasm PRIVATE
+    -sMODULARIZE=1 -sEXPORT_ES6=1 -sENVIRONMENT=web,worker -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=2GB
+    -sEXPORTED_FUNCTIONS=_fort_alloc,_fort_free,_fort_read_walls -sEXPORTED_RUNTIME_METHODS=UTF8ToString,HEAPU8
+    -sFILESYSTEM=0 -sDYNAMIC_EXECUTION=0)
 endif()
 
 include(CTest)
