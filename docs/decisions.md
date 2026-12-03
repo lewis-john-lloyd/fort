@@ -542,3 +542,35 @@ traced to its evidence.
 squares. A catalog of building knowledge to keep, with sources, that can mislead when a house was built
 off-standard, so every prior stays visible and overridable. A video pipeline (frame selection, features,
 matching, structure from motion) that has to run in the browser on the owner's GPU.
+
+## 32. Every source gives all it holds, and the model is drawn back out as views and as-built drawings
+
+**Decided.** Each input yields everything it can, not just what the current step needs. From drawings:
+walls and openings, every dimension string, room names and notes, door swings, stairs, fixtures, the
+scale, and from elevation and section sheets, heights, window head and sill lines, roof pitches and floor
+levels. From photos and video: positions, heights, materials, finishes and devices. Each reading enters the
+estimator (decision 31) as an observation with its error model, so a note on a sheet or a detail in one
+frame tightens the model wherever it applies.
+
+The CAD model is the product, and every view is drawn from it, never edited on its own:
+
+- **3D**: an orbit view and a first-person walkthrough at eye height, with uncertainty shown on request.
+- **As-built drawings in blueprint style**: floor plans, elevations and sections at a chosen scale, drawn
+  with the conventions of the owner's own sheets (wall fill, door swings, window symbols, stair arrows,
+  dimension strings, room labels with areas, notes and a title block), exported as SVG and PDF, and as DXF
+  for CAD tools. A dimension measured or settled by evidence prints as a dimension; one resting on a prior
+  alone prints marked as estimated.
+- **Comparisons**: the as-built drawing laid over the original sheet, so what changed since it was drawn
+  shows at a glance.
+
+The drawing side and the reading side share one vocabulary of symbols. That makes a round trip a test:
+the plan reader run on fort's own drawing of a model must give that model back.
+
+**Why.** At the end, the drawings and the 3D views are what the owner looks at and hands to a contractor,
+so they are the deliverable, and they are only as good as the model behind them. Squeezing every source
+for all it holds is what makes the model good, and drawing in the original's conventions makes the new
+drawings read like the old ones, which contractors already know how to read.
+
+**Cost.** A drafting engine (layout of dimension strings and labels, line weights, symbols, sheets) is a
+real piece of work, and a walkthrough needs collision and navigation. Reading every note and elevation
+sheet widens what the readers must handle and what the evals must score.
