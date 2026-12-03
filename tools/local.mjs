@@ -15,6 +15,7 @@ import { createServer } from "node:http";
 import { homedir } from "node:os";
 import { extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildWasm, wasmProblems } from "./wasm.mjs";
 
 export const DEFAULT_PORT = 5310;
 /** Installed releases kept besides the one in use; older ones are removed when a new one is installed. */
@@ -301,13 +302,21 @@ function main(argv) {
     }
   }
 
-  say("\n== Step 3: install the app's packages, check and build");
+  say("\n== Step 3: build the sheet reader to WASM, install the app's packages, check and build");
   const app = join(root, "app");
-  for (const [cmd, cargs, skip] of [
+  const toolchain = wasmProblems();
+  for (const p of toolchain) problem(p);
+  let built = !toolchain.length;
+  if (built) {
+    const w = buildWasm((cmd, args, opts) => run(cmd, args, opts), root);
+    if (!w.ok) problem(`the WASM build failed:\n${w.err.trim().split("\n").slice(-15).map((l) => "    " + l).join("\n")}`);
+    built = w.ok;
+  }
+  for (const [cmd, cargs, skip] of built ? [
     ["npm", ["ci", "--ignore-scripts"], false],
     ["npm", ["run", "check"], flag("--skip-tests")],
     ["npx", ["vite", "build"], false],
-  ]) {
+  ] : []) {
     if (skip) {
       say(`  skipped: ${cmd} ${cargs.join(" ")}`);
       continue;

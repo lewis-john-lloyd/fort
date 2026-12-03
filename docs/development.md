@@ -32,6 +32,22 @@ cmake --preset release  && cmake --build --preset release  && ctest --preset rel
 cmake --preset wasm     && cmake --build --preset wasm     # needs the Emscripten SDK, with EMSDK set
 ```
 
+The app reads plan sheets with that WASM build, in a worker. `node tools/wasm.mjs` (or `npm run wasm` in
+`app/`) builds it and copies it into `app/public/native/`, which git ignores; without it the app runs but
+says the reader is not built. Installing a release builds it too. To get the Emscripten SDK once per
+computer:
+
+```
+git clone https://github.com/emscripten-core/emsdk.git ~/emsdk   # anywhere outside the repo
+cd ~/emsdk && ./emsdk install latest && ./emsdk activate latest
+source ./emsdk_env.sh                                            # Windows: emsdk_env.bat
+```
+
+`emsdk_env` sets `EMSDK` for that terminal; add it to your shell's startup to keep it. The module has been
+built and checked with Emscripten 3.1.6 (its output matches the native reader on the synthetic sheets); a
+newer SDK's compiler may warn where 3.1.6 did not, and warnings are errors here, so a failure there is a fix
+to make in the code, not in the SDK.
+
 On macOS, `brew install cmake ninja` (Xcode's clang is the compiler). On Windows, run from a Visual Studio
 developer prompt so Ninja finds MSVC; the `sanitize` preset is for clang and gcc, so use `debug` there.
 The push guard runs these when CMake and Ninja are on the path and says so when they are not; CI always
