@@ -24,7 +24,8 @@ const DIRECTIVES: ReadonlyArray<readonly [string, string]> = [
   ["form-action", "'none'"],
   ["frame-ancestors", "'none'"],
   ["require-trusted-types-for", "'script'"],
-  ["trusted-types", "'none'"],
+  // one named policy, which passes only the app's own worker scripts (src/platform/trusted.ts, decision 30)
+  ["trusted-types", "fort-worker"],
 ];
 
 /** The production Content Security Policy. */

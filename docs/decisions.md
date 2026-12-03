@@ -487,3 +487,17 @@ to name.
 **Cost.** Each computer installs releases itself, from a checkout and with Node; the other computers and a
 phone can't open the app. Moving to a host later adds a deploy step to the same tool, a sign-in origin, and
 a decision of its own.
+
+## 30. One Trusted Types policy, for the app's own workers
+
+**Decided.** The Content Security Policy names one Trusted Types policy, `fort-worker`, in place of
+`'none'`. It is created once (`app/src/platform/trusted.ts`) and passes a URL only when it is on the app's
+own origin and under the built scripts' folder, so the page can start the sheet reader's worker. Every
+other script URL, and every HTML sink, still has no policy and is refused.
+
+**Why.** Under `trusted-types 'none'` the browser refuses `new Worker(url)` outright, and the reader has to
+run in a worker so a large photo doesn't freeze the page. A blob worker would need the same policy and would
+hide what runs. One narrow, named policy keeps Trusted Types enforced everywhere else.
+
+**Cost.** A policy is a place to make a mistake: its check is tested, and the policy test holds the name, so
+adding a second policy or `'allow-duplicates'` is a visible change in review.

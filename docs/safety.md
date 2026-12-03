@@ -30,8 +30,8 @@ rest get theirs when the code that needs them lands:
   project files it saves to the owner's Drive.
 - **Network reach is fixed by a Content Security Policy.** `connect-src` allows only Google's sign-in and
   Drive API origins, `script-src` only the app's own origin, with no CDNs and no inline scripts. WASM
-  modules and ML models are served from the app's own origin. Trusted Types are required, and `innerHTML`
-  with dynamic content is not used. A test holds the policy, so widening it is a visible change in review.
+  modules and ML models are served from the app's own origin. Trusted Types are required, with one policy that passes only the app's own
+  worker scripts (decision 30), and `innerHTML` with dynamic content is not used. A test holds the policy, so widening it is a visible change in review.
 - **No analytics, telemetry or crash reporting**, first or third party.
 - **The smallest Drive scope.** `drive.file` only: the app sees the files it created or that the owner
   opened with it, never the rest of the Drive. The OAuth client ID is public by design; there is no client

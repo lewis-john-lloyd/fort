@@ -26,6 +26,8 @@ describe("the production Content Security Policy", () => {
 
   it("requires Trusted Types and forbids plugins, framing, base and form targets", () => {
     expect(csp.get("require-trusted-types-for")).toEqual(["'script'"]);
+    // one policy, by name, never 'allow-duplicates'
+    expect(csp.get("trusted-types")).toEqual(["fort-worker"]);
     expect(csp.get("object-src")).toEqual(["'none'"]);
     expect(csp.get("frame-ancestors")).toEqual(["'none'"]);
     expect(csp.get("base-uri")).toEqual(["'none'"]);

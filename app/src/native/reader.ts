@@ -1,5 +1,7 @@
 /** Reading a plan sheet photo in the browser, through the reader worker. */
+import { workerScriptURL } from "../platform/trusted.ts";
 import type { Extraction } from "../review/sheetReview.ts";
+import readerWorkerURL from "./reader.worker.ts?worker&url";
 
 export interface Reading extends Extraction {
   /** Rough scale from the drawing's most common wall thickness; 0 when the reader could not tell. */
@@ -14,7 +16,7 @@ let next = 0;
 export async function readSheet(photo: Blob): Promise<{ reading: Reading; seconds: number }> {
   // createImageBitmap turns the photo upright by its EXIF orientation, as the review screen shows it
   const bitmap = await createImageBitmap(photo);
-  worker ??= new Worker(new URL("./reader.worker.ts", import.meta.url), { type: "module" });
+  worker ??= new Worker(workerScriptURL(readerWorkerURL), { type: "module" });
   const w = worker;
   const id = ++next;
   return new Promise((resolve, reject) => {
