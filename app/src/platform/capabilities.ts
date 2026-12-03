@@ -48,6 +48,15 @@ export function tierFor(c: Capabilities): Tier {
   return "view-only";
 }
 
+/**
+ * True for a GPU emulated in software (Chrome's SwiftShader, Mesa's llvmpipe, a browser's fallback adapter).
+ * It runs WebGPU slowly and, headless, can lose its device mid-frame, so drawing prefers WebGL 2 there.
+ */
+export function isSoftwareAdapter(info: { vendor?: string; architecture?: string; description?: string; isFallbackAdapter?: boolean }): boolean {
+  if (info.isFallbackAdapter === true) return true;
+  return /swiftshader|llvmpipe|softpipe|software/i.test([info.vendor, info.architecture, info.description].join(" "));
+}
+
 /** Probe the running browser. Asks for the high-performance adapter, so a laptop with two GPUs uses the
  * discrete one. */
 export async function probe(): Promise<Capabilities> {

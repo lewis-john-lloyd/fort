@@ -10,7 +10,10 @@
  * textContent (docs/safety.md).
  */
 import type { Point, VoteDrop } from "../blueprint/rolevote.ts";
+import type { ModelView } from "../model3d/view3d.ts";
+import { TYPICAL_HEIGHTS, wallPieces } from "../model3d/pieces.ts";
 import { sha256Hex } from "../models/manifest.ts";
+import { readSheet } from "../native/reader.ts";
 import {
   answerKey,
   DRAWN_KIND_LABELS,
@@ -69,6 +72,9 @@ interface State {
   newKind: DrawnKind;
   newThickness: number;
   items: ReviewItem[];
+  /** The reading's scale, for the 3D view. */
+  pxPerInch: number;
+  model?: ModelView;
 }
 
 export function mountReview(root: HTMLElement): void {
@@ -82,6 +88,7 @@ export function mountReview(root: HTMLElement): void {
     newKind: "window",
     newThickness: 10,
     items: [],
+    pxPerInch: 0,
   };
 
   // ---- layout
@@ -93,6 +100,9 @@ export function mountReview(root: HTMLElement): void {
 
   const sheetInput = el("input", { type: "file", accept: "image/*" });
   const extractionInput = el("input", { type: "file", accept: ".json,application/json" });
+  const modelPane = el("div", { className: "review-model" });
+  const modelButton = el("button", { type: "button", textContent: "View in 3D" });
+  modelButton.addEventListener("click", () => void toggleModel());
   const voteInput = el("input", { type: "file", accept: ".json,application/json" });
   const journalInput = el("input", { type: "file", accept: ".jsonl,.json,text/plain" });
   const message = el("p", { className: "review-message" });
@@ -120,12 +130,13 @@ export function mountReview(root: HTMLElement): void {
       { className: "review-help" },
       "Say whether each line the app read is real. Your answers are kept as your own observations, so running the reader again never undoes them. Files stay on this computer.",
     ),
-    el("label", {}, "Sheet photo ", sheetInput),
-    el("label", {}, "What was read (extractor output) ", extractionInput),
+    el("label", {}, "Sheet photo (read when opened) ", sheetInput),
+    el("label", {}, "A saved reading instead (optional) ", extractionInput),
     el("label", {}, "Role vote (optional) ", voteInput),
     el("label", {}, "Earlier review (optional) ", journalInput),
     message,
     progress,
+    el("div", { className: "review-actions" }, modelButton),
     el(
       "div",
       { className: "review-actions" },
@@ -160,7 +171,8 @@ export function mountReview(root: HTMLElement): void {
       el("li", { className: "added", textContent: "Added by you" }),
     ),
   );
-  root.replaceChildren(el("div", { className: "review" }, canvas, panel));
+  const layout = el("div", { className: "review" }, canvas, modelPane, panel);
+  root.replaceChildren(layout);
 
   // ---- loading
 
@@ -190,22 +202,86 @@ export function mountReview(root: HTMLElement): void {
     view = { x: 0, y: 0, w: img.naturalWidth, h: img.naturalHeight };
     applyView();
     st.entries = restore(st.sheet.sha256);
-    say(st.entries.length ? `Picked up ${st.entries.length} earlier answers for this sheet on this computer.` : "");
+    const earlier = st.entries.length ? ` Picked up ${st.entries.length} earlier answers for this sheet on this computer.` : "";
     refresh();
+    if (st.extraction) return say(earlier.trim());
+    say(`Reading the sheet; a large photo takes several seconds.${earlier}`);
+    try {
+      const { reading, seconds } = await readSheet(f);
+      setExtraction(reading);
+      say(`Read ${reading.walls.length} walls and ${reading.openings.length} openings in ${seconds.toFixed(1)} s.${earlier}`);
+    } catch (e) {
+      say(`The sheet could not be read: ${e instanceof Error ? e.message : String(e)}`);
+    }
   });
+
+  function setExtraction(x: Extraction & { px_per_inch?: number }): void {
+    if (!Array.isArray(x?.nodes) || !Array.isArray(x?.walls) || !Array.isArray(x?.openings)) throw new Error("no nodes, walls and openings");
+    st.extraction = x;
+    st.pxPerInch = typeof x.px_per_inch === "number" ? x.px_per_inch : 0;
+    const ts = x.walls.map((w) => w.t).sort((a, b) => a - b);
+    if (ts.length) thickness.value = String(Math.round((ts[ts.length >> 1] as number) * 2) / 2);
+    st.newThickness = Number(thickness.value);
+    st.selected = -1;
+    refresh();
+    // start on the whole drawing; j steps to the first line to review
+    if (x.nodes.length) frame(x.nodes, 200);
+  }
+
+  /** Swap the sheet for a 3D model of what is real so far, and back. */
+  async function toggleModel(): Promise<void> {
+    if (st.model) {
+      st.model.dispose();
+      delete st.model;
+      layout.classList.remove("show-model");
+      modelButton.textContent = "View in 3D";
+      canvas.focus();
+      return;
+    }
+    if (!st.extraction) return say("Open a sheet first.");
+    const real = st.items.filter(isReal);
+    try {
+      const pieces = wallPieces(
+        real.flatMap((i) => (i.kind === "wall" ? [{ a: i.a, b: i.b, t: i.t }] : [])),
+        real.flatMap((i) => (i.kind === "opening" ? [{ center: i.center, width: i.width, kind: i.drawn }] : [])),
+        st.pxPerInch,
+      );
+      layout.classList.add("show-model");
+      modelButton.textContent = "Back to the sheet";
+      const { mountModelView } = await import("../model3d/view3d.ts");
+      // if WebGPU gives out, draw again with WebGL 2 rather than leave a blank pane
+      const mount = async (forceWebGL?: boolean): Promise<void> => {
+        st.model = await mountModelView(modelPane, pieces, {
+          forceWebGL,
+          onLost: () => {
+            if (forceWebGL) return say("The GPU stopped responding; the 3D view closed.");
+            // give the GPU process a moment to come back before asking it for WebGL
+            setTimeout(() => {
+              mount(true).then(
+                () => say("WebGPU stopped responding here, so the 3D view is drawn with WebGL 2 instead."),
+                (e: unknown) => say(`The 3D view could not open: ${e instanceof Error ? e.message : String(e)}`),
+              );
+            }, 1000);
+          },
+        });
+      };
+      await mount(location.search.includes("webgl") ? true : undefined);
+      const h = TYPICAL_HEIGHTS;
+      say(
+        `Showing what you marked real and what you have not reviewed yet. Heights are typical, not measured: ` +
+          `${Math.floor(h.story / 12)} ft ${h.story % 12} in ceilings, ${Math.floor(h.doorHead / 12)} ft ${h.doorHead % 12} in doors, ` +
+          `${h.windowSill / 12} ft sills. Drag to turn, wheel to zoom, right-drag to slide.`,
+      );
+    } catch (e) {
+      layout.classList.remove("show-model");
+      modelButton.textContent = "View in 3D";
+      say(`The 3D view could not open: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
 
   extractionInput.addEventListener("change", async () => {
     try {
-      const x = (await readJson(extractionInput)) as Extraction;
-      if (!Array.isArray(x?.nodes) || !Array.isArray(x?.walls) || !Array.isArray(x?.openings)) throw new Error("no nodes, walls and openings");
-      st.extraction = x;
-      const ts = x.walls.map((w) => w.t).sort((a, b) => a - b);
-      if (ts.length) thickness.value = String(Math.round((ts[ts.length >> 1] as number) * 2) / 2);
-      st.newThickness = Number(thickness.value);
-      st.selected = -1;
-      refresh();
-      // start on the whole drawing; j steps to the first line to review
-      if (x.nodes.length) frame(x.nodes, 200);
+      setExtraction((await readJson(extractionInput)) as Extraction);
     } catch (e) {
       say(`That file is not the extractor's output: ${String(e)}`);
     }

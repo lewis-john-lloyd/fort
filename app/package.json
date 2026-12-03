@@ -7,6 +7,7 @@
     "node": ">=22.12.0"
   },
   "scripts": {
+    "wasm": "node ../tools/wasm.mjs",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
@@ -15,9 +16,13 @@
     "check": "tsc --noEmit && vitest run"
   },
   "devDependencies": {
+    "@types/three": "0.181.0",
     "@webgpu/types": "0.1.74",
     "typescript": "7.0.2",
     "vite": "8.4.0",
     "vitest": "5.1.2"
+  },
+  "dependencies": {
+    "three": "0.181.2"
   }
 }

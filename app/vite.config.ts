@@ -12,6 +12,8 @@ export default defineConfig({
       },
     },
   ],
+  // the 3D view loads on demand; listing it here stops the dev server reloading the page when it first opens
+  optimizeDeps: { include: ["three/webgpu", "three/addons/controls/OrbitControls.js"] },
   server: { headers: { ...DEV_HEADERS }, hmr: { overlay: false } },
   preview: { headers: { ...PRODUCTION_HEADERS } },
   build: { target: "es2023", sourcemap: true },

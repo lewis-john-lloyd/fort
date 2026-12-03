@@ -5,8 +5,9 @@ plan photo, line by line, and where real sheets get an answer key for the eval (
 
 ## Using it
 
-Open the sheet photo, the wall reader's output for it, and, if there is one, the role vote's list of
-drops. The reader's walls and openings are drawn over the photo:
+Open the sheet photo: the app reads it on the spot, with the native reader compiled to WASM (a large photo
+takes a few seconds), and draws what it found over the photo. A saved reading and the role vote's list of
+drops can be opened instead or as well:
 
 | Color | Meaning |
 |---|---|
@@ -47,7 +48,15 @@ in Drive, never in the repo.
 Checked by rebuilding the 12 development sheets' truth through the review model: the reader scores the same
 on walls and openings against both, and within three of 262 junctions.
 
+**View in 3D** shows what is real so far (your "real" answers, your additions, and whatever the reader
+found that you have not answered yet), with each wall extruded to a story and its openings cut out. The
+heights are typical, not measured: 8 ft 1 in ceilings, 6 ft 8 in doors and window heads, 3 ft sills, 7 ft
+garage doors. Answer a line and open 3D again to see it change. It draws with WebGPU on a real GPU and
+with WebGL 2 where the GPU is emulated in software or WebGPU stops responding.
+
 ## Not yet
 
-- The reader's output is still made outside the app; running the reader and the vote in the browser is next.
+- The role vote does not run in the app yet: it needs the model file, which comes from Drive once the app
+  can sign in. Until then a reading in the app keeps the phantoms the vote would drop.
+- Heights come from typical values; your measurements do not reach the 3D view yet.
 - Moving a wall's ends or an opening's jambs is done by answering "not real" and adding the right one.

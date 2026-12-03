@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { tierFor, type Capabilities } from "../src/platform/capabilities";
+import { isSoftwareAdapter, tierFor, type Capabilities } from "../src/platform/capabilities";
 
 const MiB = 1024 * 1024;
 const laptop: Capabilities = {
@@ -31,5 +31,14 @@ describe("tierFor", () => {
   it("is unsupported without WebGPU or below the smallest buffer", () => {
     expect(tierFor({ ...laptop, webgpu: false })).toBe("unsupported");
     expect(tierFor({ ...laptop, maxStorageBufferBindingSize: 64 * MiB })).toBe("unsupported");
+  });
+});
+
+describe("software adapters", () => {
+  it("are recognized by name or by the fallback flag", () => {
+    expect(isSoftwareAdapter({ vendor: "google", architecture: "swiftshader" })).toBe(true);
+    expect(isSoftwareAdapter({ vendor: "mesa", description: "llvmpipe (LLVM 17)" })).toBe(true);
+    expect(isSoftwareAdapter({ vendor: "apple", architecture: "metal-3", isFallbackAdapter: true })).toBe(true);
+    expect(isSoftwareAdapter({ vendor: "nvidia", architecture: "pascal" })).toBe(false);
   });
 });

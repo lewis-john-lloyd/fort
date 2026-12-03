@@ -43,8 +43,9 @@ def test_no_em_dashes_in_tracked_text():
 
 
 # The app's npm dependencies. Adding one is a reviewed change to this list (docs/safety.md).
-ALLOWED_DEPENDENCIES: set[str] = set()
-ALLOWED_DEV_DEPENDENCIES = {"@webgpu/types", "typescript", "vite", "vitest"}
+# three: drawing, decision 18 (it has no dependencies of its own); @types/three: its types, build time only.
+ALLOWED_DEPENDENCIES = {"three"}
+ALLOWED_DEV_DEPENDENCIES = {"@types/three", "@webgpu/types", "typescript", "vite", "vitest"}
 
 
 def test_npm_dependencies_are_allowlisted_and_pinned_exactly():
