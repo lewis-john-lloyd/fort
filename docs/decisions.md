@@ -501,3 +501,44 @@ hide what runs. One narrow, named policy keeps Trusted Types enforced everywhere
 
 **Cost.** A policy is a place to make a mistake: its check is tested, and the policy test holds the name, so
 adding a second policy or `'allow-duplicates'` is a visible change in review.
+
+## 31. The house is CAD estimated from sensors, with building knowledge as priors
+
+**Decided.** What fort produces is a CAD model of the house: walls, openings, floors, stairs and later
+devices, each parameter an estimate with an uncertainty, a source (decision 6) and a correction path
+(decision 24). Every input is a sensor with an error model, and one estimator (decision 7) combines them:
+
+- **A walkthrough video**, split into frames by the app. Structure from motion gives camera poses and
+  points up to scale; scale and orientation come from the other sensors. It is also a check: a wall the
+  video sees where the model has none, or misses where the model has one, is flagged.
+- **The blueprint**: topology and a prior on every dimension (decisions 14 and 15).
+- **Tape measurements**: tight factors, and held-out tests when predicted before they are taken.
+- **Photos**, localized against the plan (decision 16), and the owner's own answers (decision 24).
+- **Building knowledge**: what is known about how houses are built, as priors with their own uncertainty.
+  Lumber's nominal and actual sizes and drywall thicknesses make a wall's thickness one of a few
+  assemblies, not any number; studs sit at 16 or 24 inch centers; doors come in standard heights and
+  widths; stairs keep to code limits on rise and run, with every riser alike; ceilings follow precut stud
+  lengths; counters, outlets and switches sit at customary heights. The era and region a project names
+  choose which catalog applies, and each entry cites where it comes from.
+- **Continuity**: walls meet at junctions, a room's walls close into a loop, an exterior is one closed
+  outline, floors are level, and a wall carried from the floor below sits on the wall beneath it. These are
+  constraints, not preferences: each closed loop removes freedom, which is what lets a few good
+  measurements fix many dimensions.
+
+Choices that are discrete (which wall assembly, a right angle or 45 degrees, whether a wall stacks on the
+one below) are kept as competing hypotheses with probabilities and settled by the evidence, not forced.
+A prior never overrides an observation: a strong disagreement is shown, as either an unusual build or a
+bad reading, for the owner to settle. A value that rests on a prior alone says so wherever it is shown.
+The estimator also says which measurement would shrink the remaining uncertainty most, so the owner
+measures what matters instead of everything.
+
+**Why.** No one sensor is enough. Video sees everything it passes but has no scale and struggles on blank
+drywall; blueprints have topology and scale but predate later work; tape is exact but sparse; and building
+practice constrains what is physically plausible far more tightly than any of them alone. Estimating them
+together, with honest uncertainty, gives a model whose every number can be trusted to a stated degree and
+traced to its evidence.
+
+**Cost.** A mixed discrete and continuous estimator, which is harder to write, test and explain than least
+squares. A catalog of building knowledge to keep, with sources, that can mislead when a house was built
+off-standard, so every prior stays visible and overridable. A video pipeline (frame selection, features,
+matching, structure from motion) that has to run in the browser on the owner's GPU.
